@@ -1,0 +1,319 @@
+@font-face { font-family: "Grenze Gotisch"; font-weight: 500; src: url("../vendor/fonts/grenze-gotisch-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Grenze Gotisch"; font-weight: 700; src: url("../vendor/fonts/grenze-gotisch-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 400; src: url("../vendor/fonts/alegreya-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 500; src: url("../vendor/fonts/alegreya-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 700; src: url("../vendor/fonts/alegreya-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 800; src: url("../vendor/fonts/alegreya-sans-latin-800-normal.woff2") format("woff2"); }
+
+:root {
+  --snow: #e7ebea;
+  --fog: #bcc6c6;
+  --stone: #6d7573;
+  --pine: #22332d;
+  --ink: #141b19;
+  --danger: #c4281c;
+  --display: "Grenze Gotisch", "Luminari", "Palatino Linotype", serif;
+  --text: "Alegreya Sans", "Gill Sans", "Trebuchet MS", sans-serif;
+}
+
+/* The whole interface scales with the window, so it stays readable from the sofa. */
+html { font-size: clamp(16px, min(1.3vw, 2.3vh), 30px); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; overflow: hidden; background: var(--fog); font-family: var(--text); font-weight: 500; font-size: 1.15rem; line-height: 1.35; font-variant-numeric: lining-nums; }
+h1, h2, p, ul, dl, dd, table { margin: 0; padding: 0; }
+h1 { font-family: var(--display); font-weight: 500; font-size: 3.7rem; line-height: 1; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 1.3rem; font-weight: 800; line-height: 1.2; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; border-radius: 0; }
+button:focus { outline: none; }
+#scene { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+/* Two fields: ink on snow, or snow on ink. Everything inside takes its colours from these two. */
+.snow { --fg: var(--ink); --bg: var(--snow); --soft: #4d5856; --line: #b4bfbd; --pad: #cdd6d4; }
+.ink { --fg: var(--snow); --bg: var(--ink); --soft: var(--fog); --line: #3d4946; --pad: #26312e; }
+.screen { position: fixed; inset: 0; color: var(--fg); background: var(--bg); }
+.screen.yard { background: none; }
+
+#notice { position: fixed; z-index: 30; top: 0; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 0.4rem 1.2rem 0.5rem; font-weight: 700; }
+
+/* ---- Button glyphs ---- */
+.key { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; font-weight: 800; line-height: 1; flex: none; }
+.key-face { width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--c); color: var(--ink-on); }
+.key-plain { min-width: 2em; height: 1.5em; padding: 0 0.4em; border-radius: 0.4em; background: var(--fg); color: var(--bg); }
+.key-svg { width: 1.8em; height: 1.8em; }
+.pad-plus, .stick-ring { fill: none; stroke: var(--fg); stroke-width: 2.4; }
+.pad-plus-on, .stick-cap, .stick-push, .stick-arrow { fill: var(--fg); }
+.key-svg text { fill: var(--bg); font: 800 14px var(--text); }
+.key-menu circle, .key-menu path { fill: none; stroke: var(--fg); stroke-width: 2.6; }
+.art { width: 1.5em; height: 1.5em; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linejoin: round; stroke-linecap: round; flex: none; }
+.keys { display: flex; align-items: center; gap: 1.6rem; color: var(--soft); min-height: 2rem; }
+.keys .key { font-size: 1.05rem; margin-right: 0.35rem; }
+
+/* ---- Menus ---- */
+.column { position: absolute; inset: 0 auto 0 0; width: 29rem; padding: 2.2rem 1.6rem 1.2rem; background: var(--bg); display: flex; flex-direction: column; gap: 1rem; }
+.column h1, .column .lead, .column .rows, .column h2, .column .keys, .column .timing, .column .lesson { margin-inline: 1rem; }
+.column .keys { margin-top: auto; }
+.lead { color: var(--soft); }
+.list { display: flex; flex-direction: column; }
+.list button { position: relative; display: block; padding: 0.55rem 1rem 0.65rem; }
+.list b { display: block; font-size: 1.5rem; font-weight: 700; line-height: 1.15; }
+.list button > span:not(.tok) { display: block; color: var(--soft); line-height: 1.25; }
+.list.tight b { font-size: 1.35rem; }
+[data-nav]:focus { background: var(--fg); color: var(--bg); }
+.snow [data-nav]:focus { --fg: var(--ink); --soft: var(--fog); }
+.snow [data-nav]:focus .key { --fg: var(--snow); --bg: var(--ink); }
+.ink [data-nav]:focus { --soft: #3d4946; }
+.ink [data-nav]:focus .key { --fg: var(--ink); --bg: var(--snow); }
+.home { padding-top: 1.6rem; }
+.home h1 { font-size: 4.4rem; }
+.home .list button { padding-block: 0.4rem 0.5rem; }
+.next { padding: 0.9rem 1rem 1rem; font-size: 1.35rem; font-weight: 700; line-height: 1.25; border: 0.16rem solid var(--ink); }
+.go b { padding-block: 0.15rem; }
+.list em { position: absolute; right: 1rem; top: 0.6rem; font-style: normal; font-weight: 800; font-size: 1.35rem; }
+.tickbox { position: absolute; right: 1rem; top: 50%; width: 1.5rem; height: 1.5rem; margin-top: -0.75rem; border: 0.16rem solid currentColor; }
+[aria-checked="true"] .tickbox::after { content: ""; position: absolute; left: 0.36rem; top: 0.02rem; width: 0.4rem; height: 0.8rem; border: solid currentColor; border-width: 0 0.2rem 0.2rem 0; transform: rotate(42deg); }
+.levels button { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding-block: 0.45rem 0.55rem; }
+.levels b { font-size: 1.35rem; white-space: nowrap; }
+.levels b i { display: inline-block; width: 1.5rem; font-style: normal; color: var(--soft); }
+.levels button > span:not(.tok) { font-size: 1.05rem; text-align: right; }
+.lesson { min-height: 3rem; font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
+.rows { list-style: none; }
+.rows li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.3rem 0 0.38rem; border-bottom: 1px solid var(--line); }
+.rows li > span:last-child { font-weight: 700; text-align: right; }
+.quiet { font-weight: 700; padding: 0.5rem 1rem 0.6rem; text-decoration: underline; text-underline-offset: 0.2em; }
+.bar { display: flex; gap: 0.6rem; }
+.bar button { padding: 0.55rem 1.4rem 0.7rem; border: 0.14rem solid var(--fg); }
+.bar b { font-size: 1.35rem; font-weight: 700; }
+
+/* ---- Connect and first choice ---- */
+.connect { height: 100%; padding: 3.4rem 4rem 2rem; display: flex; flex-direction: column; align-items: center; gap: 1.2rem; text-align: center; }
+.connect h1 { font-size: 4.6rem; }
+.connect .padspot { flex: 1; min-height: 0; display: flex; align-items: center; }
+.pad-large svg { height: min(24rem, 50vh); }
+.help { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 24rem); gap: 2.4rem; text-align: left; }
+.choose { height: 100%; padding: 1.4rem 4rem; display: flex; flex-direction: column; justify-content: center; gap: 2rem; max-width: 76rem; margin-inline: auto; }
+.choose .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; }
+.choose .pair button { padding: 1.8rem 1.8rem 2rem; border: 0.16rem solid var(--ink); display: grid; gap: 0.9rem; align-content: start; }
+.choose .pair b { font-size: 2.2rem; line-height: 1; }
+.choose .pair button > span { font-size: 1.3rem; }
+.choose h1 { font-size: 4.6rem; }
+.demo { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.8rem; min-height: 3.6rem; }
+.press { display: inline-flex; align-items: center; gap: 0.4em; }
+
+/* ---- The drawn controller ---- */
+.pad svg { display: block; overflow: visible; max-width: 100%; }
+.pad-small svg { width: 11.5rem; }
+.p-body { fill: var(--pad); stroke: var(--fg); stroke-width: 3; }
+.p-shell, .p-bumper path { fill: var(--pad); stroke: var(--fg); stroke-width: 3; }
+.p-pull { fill: var(--fg); }
+.p-trigger text, .p-bumper text { fill: var(--fg); font: 800 19px var(--text); }
+.p-trigger.on text { fill: var(--bg); }
+.p-bumper.on path { fill: var(--fg); }
+.p-bumper.on text { fill: var(--bg); }
+.p-face circle { fill: var(--bg); stroke: var(--c); stroke-width: 4; }
+.p-face text { fill: var(--fg); font: 800 22px var(--text); }
+.p-face.on circle { fill: var(--c); }
+.p-face.on text { fill: var(--ink-on); }
+.p-well { fill: var(--bg); stroke: var(--fg); stroke-width: 3; }
+.p-cap { fill: var(--pad); stroke: var(--fg); stroke-width: 3; }
+.p-cap.moved, .p-stick.on .p-cap { fill: var(--fg); }
+.p-stick.on .p-well { stroke-width: 9; }
+.p-dpad { fill: var(--pad); stroke: var(--fg); stroke-width: 3; }
+.p-dpad.on { fill: var(--fg); }
+.p-small circle { fill: var(--bg); stroke: var(--fg); stroke-width: 3; }
+.p-small path { fill: none; stroke: var(--fg); stroke-width: 2; }
+.p-small.on circle { fill: var(--fg); }
+.p-small.on path { stroke: var(--bg); }
+.p-guide circle { fill: none; stroke: var(--line); stroke-width: 3; }
+
+/* ---- Button check ---- */
+.check { height: 100%; padding: 2rem 2.4rem 1.2rem; display: flex; flex-direction: column; }
+.check header { display: flex; align-items: center; gap: 2rem; }
+.check h1 { margin-right: auto; }
+.leave { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; }
+.leave i { width: 6rem; height: 0.6rem; border: 0.12rem solid var(--fg); }
+.leave u { display: block; height: 100%; width: 0; background: var(--fg); }
+.warn { padding: 0.5rem 1rem 0.6rem; margin-top: 0.8rem; background: var(--danger); color: #fff; font-weight: 700; }
+.bigspot { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.bigpad { width: 100%; height: 100%; }
+.bigpad svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.tag path { fill: none; stroke: var(--line); stroke-width: 2; }
+.tag circle { fill: var(--stone); }
+.tag-name { fill: var(--fg); font: 700 21px var(--text); }
+.tag-more { fill: var(--soft); font: 500 17px var(--text); }
+.tag.dim { display: none; }
+.tag.on path { stroke: var(--fg); stroke-width: 4; }
+.tag.on circle { fill: var(--fg); }
+.tag.on .tag-name { font-weight: 800; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
+.readout { display: flex; align-items: baseline; gap: 1.6rem; min-height: 4.2rem; padding: 0.5rem 1.4rem 0.8rem; background: var(--ink); color: var(--snow); }
+.readout b { font-family: var(--display); font-weight: 500; font-size: 2.8rem; line-height: 1; }
+.readout span { color: var(--fog); }
+
+/* ---- Call-outs ---- */
+.drill { height: 100%; }
+.drill header { position: absolute; inset: 1.6rem 2rem auto; display: flex; gap: 2rem; align-items: center; font-weight: 700; font-size: 1.3rem; }
+.drill .set { color: var(--soft); margin-right: auto; }
+.drill .count { min-width: 6.4rem; }
+.stage { position: absolute; inset: 15vh 4rem auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.call { font-family: var(--display); font-weight: 500; font-size: clamp(72px, 8.4rem, 15vw); line-height: 1; white-space: nowrap; }
+.call.answered { color: var(--stone); }
+.steps { display: flex; gap: 2rem; min-height: 2.4rem; margin-top: 0.6rem; font-size: 1.4rem; font-weight: 700; color: var(--stone); }
+.steps .now { color: var(--fg); text-decoration: underline; text-decoration-thickness: 0.18rem; text-underline-offset: 0.3rem; }
+.steps .past { text-decoration: line-through; }
+.hints { display: flex; align-items: center; justify-content: center; gap: 1rem; height: 6rem; font-size: 2.7rem; }
+.word-small { font-size: 1.5rem; font-weight: 700; color: var(--soft); }
+.say { min-height: 4rem; font-size: 1.7rem; font-weight: 700; max-width: 52rem; line-height: 1.25; text-wrap: balance; }
+.say.right { color: var(--soft); }
+.say.wrong { background: var(--danger); color: #fff; min-height: 0; padding: 0.5rem 1.4rem 0.7rem; }
+.ticks { position: absolute; left: 2rem; right: 16rem; bottom: 2rem; display: flex; gap: 0.35rem; }
+.ticks i { flex: 1; height: 0.9rem; background: var(--line); }
+.ticks .ok { background: var(--snow); }
+.ticks .miss { background: none; border: 0.2rem solid var(--danger); }
+.padspot.small { position: absolute; right: 1.6rem; bottom: 1.3rem; }
+
+/* ---- The wheel ---- */
+.wheel { position: absolute; z-index: 5; left: 50%; top: 54%; width: 25rem; transform: translate(-50%, -50%); padding: 1rem 1rem 0.8rem; background: var(--ink); color: var(--snow); --fg: var(--snow); --bg: var(--ink); text-align: center; }
+.wheel > svg { display: block; width: 100%; }
+.wheel path, .wheel rect { fill: #26312e; }
+.wheel .art, .wheel .art path, .wheel .art circle { fill: none; stroke: var(--snow); width: 100%; height: 100%; }
+.wheel text { fill: var(--snow); font: 700 21px var(--text); }
+.wheel text.small { font-size: 16px; }
+.wheel g.on > path, .wheel g.on > rect { fill: var(--snow); }
+.wheel g.on text { fill: var(--ink); }
+.wheel g.on .art path, .wheel g.on .art circle { stroke: var(--ink); }
+.wheel p { margin-top: 0.5rem; font-size: 1.05rem; }
+/* Off to the side in a drill, so the call-out and its hint stay readable; over the pad body in Button check, clear of its labels. */
+.drill .wheel { left: 2rem; top: auto; bottom: 4.5rem; transform: none; width: min(19rem, 30vw, 46vh); }
+.check .wheel { top: 56%; width: min(21rem, 29vw, 44vh); }
+
+/* ---- Results, progress, settings, remap ---- */
+.results { height: 100%; max-width: 72rem; margin-inline: auto; padding: 3.2rem 3rem 1.2rem; display: flex; flex-direction: column; gap: 1.8rem; }
+.results h1 { font-size: 5rem; }
+.facts { display: flex; gap: 4rem; }
+.facts dt { color: var(--soft); }
+.facts dd { font-size: 2.2rem; font-weight: 800; line-height: 1.1; }
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 4rem; }
+.halves h2 { margin-bottom: 0.5rem; }
+.tok { display: inline-flex !important; align-items: center; gap: 0.4rem; }
+.tok .word-small { font-size: 1.1rem; }
+.rows .tok { margin-left: auto; }
+.results .keys { margin-top: auto; }
+
+.progress, .settings, .remap { height: 100%; padding: 2rem 2.6rem 1rem; display: flex; flex-direction: column; gap: 1rem; }
+.progress .cols { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 3rem; align-content: start; }
+.progress h2 { margin: 0.4rem 0 0.3rem; }
+.progress .rows, .progress table { margin-bottom: 0.9rem; }
+.progress table { width: 100%; border-collapse: collapse; }
+.progress th { font-weight: 500; text-align: left; white-space: nowrap; padding: 0.16rem 0.8rem 0.24rem 0; }
+.progress td { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; padding-left: 0.7rem; white-space: nowrap; }
+.progress .barcell { width: 40%; padding: 0; }
+.barcell i { display: block; height: 0.7rem; background: var(--ink); min-width: 2px; }
+.progress .rows li { padding: 0.2rem 0 0.28rem; }
+.keys { flex: none; }
+
+.timing { position: relative; flex: none; height: 2.9rem; }
+.timing::before { content: ""; position: absolute; inset: 0.35rem 0 auto; height: 0.9rem; background: var(--line); }
+.timing i { position: absolute; top: 0.35rem; height: 0.9rem; }
+.timing .band { background: var(--fg); }
+.timing .impact { top: 0; width: 0.16rem; height: 1.6rem; background: var(--fg); }
+.timing .mark { top: -0.1rem; width: 0.5rem; height: 1.8rem; margin-left: -0.25rem; background: var(--danger); border: 0.12rem solid var(--bg); box-sizing: content-box; }
+.timing span { position: absolute; top: 1.6rem; font-size: 1rem; line-height: 1.2; color: var(--soft); }
+.timing .t-early { left: 0; }
+.timing .t-impact { transform: translateX(-50%); white-space: nowrap; }
+.timing .dot { width: 0.5rem; height: 1.4rem; top: 0.1rem; margin-left: -0.25rem; background: var(--stone); border: 0.1rem solid var(--bg); }
+
+.histo { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 7.5rem; border-bottom: 0.14rem solid var(--fg); }
+.histo .band { position: absolute; top: 0; bottom: 0; background: var(--fog); }
+.histo .col { position: relative; flex: 1; background: var(--ink); }
+.histo .impact { position: absolute; top: 0; bottom: 0; width: 0.14rem; background: var(--fg); }
+.axis { position: relative; color: var(--soft); }
+.axis span + span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 37rem) minmax(0, 26rem); gap: 3rem; }
+.rowlist { overflow: auto; }
+.rowlist button { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.4rem 1rem 0.5rem; }
+.rowlist b { font-size: 1.3rem; }
+.rowlist em { position: static; font-size: 1.25rem; }
+.slide { display: flex; align-items: center; gap: 0.6rem; }
+.slide i { width: 1.6rem; text-align: center; font-style: normal; font-size: 1.4rem; line-height: 1; }
+.slide u { width: 9rem; height: 0.55rem; border: 0.1rem solid currentColor; }
+.slide s { display: block; height: 100%; background: currentColor; }
+.slide span { min-width: 4.4rem; text-align: right; color: inherit; }
+aside { padding-top: 0.4rem; }
+aside h2 { font-size: 1.7rem; margin-bottom: 0.5rem; }
+aside p { font-size: 1.3rem; line-height: 1.4; }
+aside .aside-note { margin-top: 1.6rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: 1.1rem; color: var(--soft); }
+
+.remap header p { margin-top: 0.4rem; color: var(--soft); }
+.remap .cols { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem 2.4rem; align-content: start; }
+.remap h2 { margin: 0 1rem 0.2rem; }
+.remap nav + h2 { margin-top: 0.7rem; }
+.remap .list button { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; padding: 0.25rem 1rem 0.35rem; min-height: 2.6rem; }
+.remap .list b { font-size: 1.2rem; }
+
+/* ---- Pause and questions ---- */
+.overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(20 27 25 / 0.45); }
+.panel { width: 32rem; padding: 2rem 1.4rem 1.6rem; background: var(--ink); color: var(--snow); display: grid; gap: 1rem; }
+.panel h1, .panel p { margin-inline: 1rem; }
+.panel h1 { font-size: 3.2rem; }
+.panel p { font-size: 1.3rem; }
+.wait { color: var(--soft); }
+
+/* ---- The fight display ---- */
+.hud > * { position: absolute; }
+.where { left: 1.6rem; top: 1.4rem; display: flex; align-items: center; gap: 1.4rem; padding: 0.45rem 1rem 0.55rem; background: var(--ink); font-size: 1.2rem; }
+.where b { font-weight: 800; }
+/* Centred, and clear of the level box at the top left even in a small window. */
+.top { top: 1.4rem; left: 15rem; right: 15rem; max-width: 34rem; margin-inline: auto; display: grid; gap: 0.6rem; justify-items: center; }
+.foe { width: min(24rem, 100%); padding: 0.4rem 1rem 0.75rem; background: var(--ink); text-align: center; font-weight: 700; font-size: 1.2rem; }
+.meter { height: 0.75rem; background: #3d4946; }
+.meter i { display: block; height: 100%; background: var(--snow); }
+/* The level's lesson: a short strip at the top edge, gone at the first wind-up. */
+.banner { padding: 0.35rem 1.2rem 0.5rem; background: var(--snow); color: var(--ink); --fg: var(--ink); --bg: var(--snow); text-align: center; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.15rem 0.8rem; font-size: 1.15rem; line-height: 1.25; }
+.banner b { font-family: var(--display); font-weight: 500; font-size: 1.8rem; line-height: 1; }
+.banner .key { margin-left: 0.3rem; }
+.note { padding: 0.45rem 1.2rem 0.6rem; background: var(--ink); font-size: 1.3rem; font-weight: 700; text-align: center; }
+/* Between the health block on the left and the small controller on the right, so neither hides the timing bar. */
+.verdict { left: 29.4rem; right: 15.9rem; bottom: 1.6rem; max-width: 34rem; margin-inline: auto; padding: 0.7rem 1.4rem 0.9rem; background: var(--snow); color: var(--ink); --fg: var(--ink); --bg: var(--snow); --soft: #4d5856; --line: #b4bfbd; display: grid; text-align: center; }
+.verdict b { font-size: 2.1rem; font-weight: 800; line-height: 1.1; }
+.verdict > span { font-size: 1.25rem; }
+.verdict .timing { margin-top: 0.7rem; }
+.verdict.bad b { color: var(--danger); }
+.me { left: 1.6rem; bottom: 1.6rem; display: grid; gap: 0.6rem; justify-items: start; }
+.mine { display: flex; align-items: stretch; background: var(--ink); }
+.sign { width: 5.6rem; display: grid; place-content: center; justify-items: center; padding: 0.5rem; background: var(--snow); color: var(--ink); --fg: var(--ink); --bg: var(--snow); font-weight: 700; font-size: 1.1rem; line-height: 1.1; }
+.sign .art { width: 2.8rem; height: 2.8rem; }
+.sign .key { font-size: 1.7rem; }
+.bars { padding: 0.7rem 1rem 0.6rem; width: 21rem; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.4rem 0.7rem; }
+.gauge { font-size: 1rem; font-weight: 700; line-height: 1; color: var(--fog); }
+/* Health red, stamina pale; the empty part of each stays visibly darker than the full part. */
+.meter.health { height: 1.15rem; background: #4a1d18; }
+.meter.health i { background: var(--danger); }
+.meter.health.low { outline: 0.15rem solid var(--danger); outline-offset: 0.15rem; }
+.meter.stamina { height: 0.8rem; background: #3d4946; }
+.meter.stamina i { background: var(--snow); }
+.kit { grid-column: 1 / -1; margin-top: 0.15rem; display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 0.6rem; font-size: 1.05rem; font-weight: 700; white-space: nowrap; }
+.kit span { display: inline-flex; align-items: center; gap: 0.25rem; }
+.kit .key { font-size: 0.85rem; }
+.kit .art { width: 1.25em; height: 1.25em; }
+.chord { display: flex; gap: 1rem; padding: 0.5rem 1rem 0.6rem; background: var(--ink); font-weight: 700; font-size: 1.15rem; white-space: nowrap; }
+.hud .padspot.small { padding: 0.6rem 0.8rem 0.5rem; background: var(--ink); }
+.hud .padspot.small:empty { display: none; } /* "Controller on screen" is off */
+.hud .wheel { top: 47%; width: min(25rem, 50vh); }
+
+/* ---- Small windows (the interface no longer scales down below 16 px) ---- */
+@media (max-width: 899px) {
+  .settings { padding-inline: 1.4rem; }
+  .split { grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); gap: 1.6rem; }
+  .slide u { width: 6rem; }
+  .slide span { min-width: 3.4rem; }
+  /* No room for the small controller beside the verdict, so the verdict takes its place. */
+  .hud .padspot.small { display: none; }
+  .verdict { right: 1.6rem; }
+  /* The wheel sits at the left of a drill; move the hint clear of it while it is open. */
+  .hints { font-size: 2rem; }
+  .drill:has(.wheel:not([hidden])) .hints { padding-left: 16rem; }
+}
+@media (max-height: 650px) {
+  .column { padding-top: 1.4rem; gap: 0.6rem; }
+}
