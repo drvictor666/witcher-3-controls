@@ -109,6 +109,21 @@ If it still says "No controller", check step 2's answer again, and make sure Chr
 
 It needs an internet connection when you start it. Progress on the Deck is kept separately from your PC.
 
+### Artwork for the Deck entry
+
+The `steam-deck` folder holds pictures for the library: a cover, a wide banner, a header, a logo and an icon. Set them in Desktop Mode; changes made in Game Mode can be lost after a restart.
+
+1. Download them. In Konsole run:
+   ```
+   mkdir -p ~/Pictures/training-yard && cd ~/Pictures/training-yard && for f in cover wide hero logo icon; do curl -LO https://drvictor666.github.io/witcher-3-controls/steam-deck/$f.png; done
+   ```
+2. Open Steam and go to the Library. Right-click Training Yard, choose **Manage**, then **Set custom artwork**, and pick `cover.png`.
+3. Open Training Yard's page. Right-click the empty banner at the top and choose **Set Custom Background**: pick `hero.png`. Right-click it again, choose **Set Custom Logo** and pick `logo.png`.
+4. Right-click Training Yard, choose **Properties**, click the empty square next to the name, and pick `icon.png`.
+5. If Training Yard shows up with a wide picture somewhere, such as Recent Games, right-click it there, choose **Manage**, then **Set custom artwork**, and pick `wide.png`.
+
+Then go back to Game Mode.
+
 ## What is only approximate
 
 Most of the button layout comes from CD Projekt Red's own Xbox manual. A few things could not be checked:
