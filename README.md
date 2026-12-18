@@ -84,21 +84,28 @@ Your progress does not come with it (see below).
 
 ## Playing on a Steam Deck
 
-The trainer is online at **https://drvictor666.github.io/witcher-3-controls/**. On a Steam Deck you can give it its own entry in Game Mode, through Google Chrome. The Deck's own buttons work like an Xbox controller. These steps have not been tried on a Deck yet, so tell us if one is wrong.
+The trainer is online at **https://drvictor666.github.io/witcher-3-controls/**. On a Steam Deck you can give it its own entry in Game Mode, through Google Chrome. The Deck's own buttons work like an Xbox controller. These steps have been tried on a Deck.
 
 Once, in Desktop Mode (hold the power button, then Switch to Desktop):
 
 1. Open **Discover** and install **Google Chrome**.
-2. Open **Steam**, then Games, then **Add a Non-Steam Game to My Library**. Tick Google Chrome and choose Add Selected Programs.
-3. In the Steam library, right-click Google Chrome and choose **Properties**.
+2. Let Chrome see controllers. Chrome on the Deck runs in a sandbox that hides them, so the trainer would only ever say "No controller". Open **Konsole** (application menu, System) and run:
+   ```
+   flatpak --user override --filesystem=/run/udev:ro com.google.Chrome
+   ```
+   This only lets Chrome read the list of connected devices. To check it took, run `flatpak override --user --show com.google.Chrome`; the answer should include `filesystems=/run/udev:ro`.
+3. Open Chrome, go to Settings, then System, and turn off **Continue running background apps when Google Chrome is closed**. Otherwise a Chrome left running in the background keeps its old permissions. Close Chrome, then run `flatpak kill com.google.Chrome` in Konsole to be sure it has stopped (an error just means it already had).
+4. Open **Steam**, then Games, then **Add a Non-Steam Game to My Library**. Tick Google Chrome and choose Add Selected Programs.
+5. In the Steam library, right-click Google Chrome and choose **Properties**.
    - Change the name to `Training Yard`.
    - In **Launch Options**, keep what is there and add this at the end, after a space:
      `--kiosk "https://drvictor666.github.io/witcher-3-controls/"`
-4. Go back to Game Mode with the Return to Gaming Mode icon on the desktop.
+6. Go back to Game Mode with the Return to Gaming Mode icon on the desktop.
+7. Open Training Yard, press the Steam button, open **Controller settings**, and choose the **Gamepad with Mouse Trackpad** template. Other templates can stop Chrome from seeing the Deck's controls.
 
 From then on, open **Library, Non-Steam, Training Yard**. It opens full screen with no browser bar. To leave, press the Steam button and choose Exit game.
 
-If the buttons act like a mouse or keyboard instead of a controller, press the Steam button, open **Controller settings** for Training Yard, and choose the **Gamepad** layout.
+If it still says "No controller", check step 2's answer again, and make sure Chrome was fully closed after step 3.
 
 It needs an internet connection when you start it. Progress on the Deck is kept separately from your PC.
 
