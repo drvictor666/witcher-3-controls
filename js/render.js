@@ -309,6 +309,11 @@
     hit: pose({ y: -0.1, fwd: -0.16, tx: -24, ty: 24, hx: -16, rx: 10, rz: -46, re: -30, rw: 40, lx: -10, lz: 50, le: -40, ltx: -10, lk: 34, rtx: 20, rk: 30 }, READY),
     stun: pose({ y: -0.44, tx: 34, hx: 24, ty: 8, rx: -20, rz: -20, re: -20, rw: 60, lx: -34, lz: 10, le: -40, ltx: -88, lk: 92, rtx: 10, rk: 92 }, READY),
     dodge: pose({ y: -0.3, tx: 26, hx: -14, rx: 10, rz: -50, re: -50, rw: 50, lx: -20, lz: 44, le: -60, ltx: -62, ltz: 10, lk: 78, rtx: -6, rtz: -16, rk: 58 }, READY),
+    // The sidestep is a light skip: dip, a short hop with the arms out, a soft landing on the trailing foot.
+    hopDip: pose({ y: -0.16, tx: 14, rk: 44, lk: 46, rtx: 6, ltx: -30, rz: -30, lz: 34 }, READY),
+    hopSide: pose({ y: -0.04, tx: 4, ty: 0, hy: 0, rx: -16, rz: -78, re: -28, rw: 30, lx: -12, lz: 78, le: -30, rtx: 4, rtz: -22, rk: 34, ltx: -14, ltz: 20, lk: 40 }, READY),
+    hopBack: pose({ y: -0.04, tx: -10, hx: 10, rx: -52, rz: -42, re: -36, rw: 30, lx: -46, lz: 46, le: -40, rtx: -26, rtz: -8, rk: 46, ltx: -40, ltz: 8, lk: 52 }, READY),
+    hopLand: pose({ y: -0.15, tx: 16, rk: 30, lk: 58, ltx: -36, rtx: 10, rz: -34, lz: 40 }, READY),
     tuck: pose({ y: -0.5, tx: 62, hx: 34, ty: 0, hy: 0, rx: -60, rz: -10, re: -100, rw: 40, lx: -64, lz: 10, le: -100, ltx: -118, ltz: 4, lk: 128, rtx: -108, rtz: -4, rk: 124 }, READY),
     dead: pose({ y: -0.78, pitch: -84, tx: -4, hx: -10, rx: -30, rz: -70, re: -20, lx: -20, lz: 66, le: -30, ltx: -24, ltz: 12, lk: 40, rtx: -4, rtz: -10, rk: 12 }, STAND),
   };
@@ -554,6 +559,7 @@
   const TIP = { bandit: 1.02, axeman: 1.3, shieldbearer: 1.6, wraith: 1.22, hero: 1.02 };
 
   const WHITE = new T.Color(0xffffff), BLACK = new T.Color(0x000000), RED = new T.Color(COLOR.danger);
+  const ICE = new T.Color(0x9fd4ec); // a figure frozen by Northern Wind
 
   function newMaterial(type) {
     const ghost = type === 'wraith';
@@ -678,7 +684,7 @@
         j.shinL.rotation.set(g('lk') * (1 - 0.4 * w) + Math.max(0, -cw) * 0.85 * w, 0, 0);
       }
       this.flash = Math.max(0, this.flash - dt * 7);
-      this.material.emissive.copy(BLACK).lerp(this.type === 'hero' ? RED : WHITE, this.flash * (this.type === 'hero' ? 0.12 : 0.2));
+      this.material.emissive.copy(BLACK).lerp(ICE, (this.frost || 0) * 0.42).lerp(this.type === 'hero' ? RED : WHITE, this.flash * (this.type === 'hero' ? 0.12 : 0.2));
     }
 
     tip(out, along) {
@@ -809,7 +815,7 @@
       leg(2, c[11], 0, c[12], -s, -k);
       leg(3, c[11], 0, c[12], s, k);
       this.flash = Math.max(0, this.flash - dt * 7);
-      this.material.emissive.copy(BLACK).lerp(WHITE, this.flash * 0.25);
+      this.material.emissive.copy(BLACK).lerp(ICE, (this.frost || 0) * 0.42).lerp(WHITE, this.flash * 0.25);
     }
     reset() {
       this.cur.set(FIEND.rest);
@@ -960,6 +966,9 @@
     const textures = {};
     for (let i = 0; i < 4; i++) cues.push(makeCue());
     const lockMark = makeLockMark();
+    // After a sidestep: the fast attack's button beside the enemy while its side is open.
+    const flankMark = sprite(null);
+    let flankButton = -1;
 
     const hero = new Humanoid('hero');
     scene.add(hero.root, hero.trail.mesh);
@@ -1246,21 +1255,30 @@
         y = u < 1 ? Math.sin(u * Math.PI) * 0.08 : 0;
         if (p.at > 0.62) f.aim(HERO.tuck, READY, smooth((p.at - 0.62) / 0.18));
       } else if (p.act === 'dodge') {
-        // Lean into the step, whichever way it goes.
+        // A skip, not a slide: dip (to 0.08 s), hop with the feet 0.12 m off the ground (to 0.30 s), land soft (to 0.45 s).
+        // Sideways and backwards each have their own airborne pose; facing stays on the enemy throughout.
         const side = p.dirX * Math.cos(p.h) - p.dirZ * Math.sin(p.h), fwd = p.dirX * Math.sin(p.h) + p.dirZ * Math.cos(p.h);
-        const u = Math.sin(clamp(p.at / M.dodge.dur, 0, 1) * Math.PI);
-        f.aim(READY, HERO.dodge, clamp(u * 1.5, 0, 1));
-        f.want[POSE_INDEX.roll] = -side * 30 * u;
-        f.want[POSE_INDEX.pitch] = fwd * 22 * u;
-        f.want[POSE_INDEX.ty] += side * 46 * u;
-        y = u * 0.1;
-        rate = 30;
+        const air = Math.abs(side) > Math.abs(fwd) ? HERO.hopSide : HERO.hopBack;
+        const t = p.at;
+        if (t < 0.08) { f.aim(READY, HERO.hopDip, smooth(t / 0.08)); rate = 60; }
+        else if (t < 0.3) {
+          const u = (t - 0.08) / 0.22;
+          f.aim(HERO.hopDip, air, smooth(u * 2.5));
+          y = Math.sin(u * Math.PI) * 0.12;
+          f.want[POSE_INDEX.roll] = -side * 14 * Math.sin(u * Math.PI);
+          f.want[POSE_INDEX.pitch] = fwd * 12 * Math.sin(u * Math.PI);
+          rate = 40;
+        } else { f.aim(HERO.hopLand, READY, smooth((t - 0.3) / 0.15)); rate = 34; }
+        if (t >= 0.3 && !f.landed) {
+          f.landed = true;
+          burst(puffs, p.x, 0.06, p.z, 9, 1.1, PUFF, 0.45, 0.4, 0.15);
+        }
       } else if (p.act === 'cast') { f.aim(HERO.cast); rate = 26; }
       else if (p.act === 'stream') f.aim(HERO.castHeld);
       else if (p.act === 'bubble') f.aim(HERO.bubble);
-      else if (p.act === 'aim') f.aim(p.aimItem === 'bomb' ? HERO.throwBack : HERO.shoot);
+      else if (p.act === 'aim') f.aim(p.aimItem !== 'crossbow' ? HERO.throwBack : HERO.shoot);
       else if (p.act === 'shoot') {
-        if (p.aimItem === 'bomb') f.aim(p.at < 0.16 ? HERO.throwBack : HERO.throwHit);
+        if (p.aimItem !== 'crossbow') f.aim(p.at < 0.16 ? HERO.throwBack : HERO.throwHit);
         else f.aim(HERO.shoot);
         rate = 28;
       } else if (p.act === 'hit') { f.aim(HERO.hit); rate = 30; }
@@ -1277,6 +1295,7 @@
         f.held[k].visible = p.sword === k && !(p.flair === 'draw' && since < 0.08);
         f.hilts[k].visible = p.sword !== k;
       }
+      if (p.act !== 'dodge' || p.at < 0.3) f.landed = false;
       f.bow.visible = (p.act === 'aim' || p.act === 'shoot') && p.aimItem === 'crossbow';
       f.settle(dt, rate);
       // A somersault turns about the middle of the body, not the feet.
@@ -1468,6 +1487,7 @@
       for (const q of cues) q.ring.visible = q.glyph.visible = q.star.visible = false;
       lockMark.visible = false;
       for (const s of shots) s.bolt.visible = s.bomb.visible = false;
+      flankMark.visible = false;
     }
 
     // Draw the fight. `dt` is fight time, already slowed or stopped; `real` is wall time for camera and snow.
@@ -1481,6 +1501,7 @@
           shown.set(e.id, f);
         }
         if (e.swing) e.lastPose = e.swing.atk.pose;
+        f.frost = e.frozenUntil > c.t && e.state !== 'dead' ? 1 : 0;
         poseEnemy(f, e, dt);
       }
       for (const [id, f] of shown) {
@@ -1499,6 +1520,22 @@
       }
       for (; used < cues.length; used++) cues[used].ring.visible = cues[used].glyph.visible = cues[used].star.visible = false;
 
+      let open = null;
+      for (const e of c.enemies) if (e.flankUntil > c.t && e.state !== 'dead') open = e;
+      flankMark.visible = !!open && !!shown.get(open.id);
+      if (flankMark.visible) {
+        if (flankButton !== settings.bindings.fast) {
+          flankButton = settings.bindings.fast;
+          flankMark.material.map = glyphTexture(flankButton);
+          flankMark.material.needsUpdate = true;
+        }
+        const fig = shown.get(open.id);
+        const toP = Math.atan2(c.player.x - open.x, c.player.z - open.z);
+        flankMark.position.set(open.x + Math.sin(toP) * open.r, fig.height * 0.75 + open.y, open.z + Math.cos(toP) * open.r);
+        const g = (0.5 + Math.sin(clock * 14) * 0.04) * (open.def.big ? 1.4 : 1);
+        flankMark.scale.set(g, g, 1);
+      }
+
       const foe = c.locked();
       lockMark.visible = !!foe;
       if (foe) {
@@ -1508,7 +1545,7 @@
       for (let i = 0; i < shots.length; i++) {
         const s = c.shots[i], o = shots[i];
         o.bolt.visible = !!s && !s.bomb;
-        o.bomb.visible = !!s && s.bomb;
+        o.bomb.visible = !!(s && s.bomb);
         if (s) {
           const m = s.bomb ? o.bomb : o.bolt;
           m.position.set(s.x, s.y, s.z);

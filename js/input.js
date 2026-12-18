@@ -36,13 +36,14 @@
     return b.value > 0 ? b.value : b.pressed ? 1 : 0;
   }
 
-  // Five equal slices, clockwise from the top.
-  function signAt(x, y) {
+  // The wheel slot a stick points at: eight 45 degree sectors, clockwise from up (see B.WHEEL).
+  function slotAt(x, y) {
     const turn = Math.atan2(x, -y) / (Math.PI * 2);
-    return B.SIGNS[((Math.round(turn * 5) % 5) + 5) % 5].id;
+    return ((Math.round(turn * 8) % 8) + 8) % 8;
   }
 
   // settings is read live: { bindings, castMode, holdMs, disengage }
+  const WHEEL_STICK = 0.5; // how far a stick must go to move the wheel's highlight
   function createPad(settings) {
     const down = new Array(N).fill(false);
     const pressed = new Array(N).fill(false);
@@ -57,13 +58,15 @@
     const left = { x: 0, y: 0, mag: 0 };
     const right = { x: 0, y: 0, mag: 0 };
     const selected = { sign: 'aard', item: 'crossbow' };
-    const wheel = { open: false, sign: 'aard', item: 'crossbow' };
+    // slot: the highlighted entry of B.WHEEL. bomb: which bomb the bomb slot holds.
+    const wheel = { open: false, slot: B.slotOf('aard'), bomb: B.BOMBS[0] };
     const state = { down, pressed, released, holdMs, values, left, right, events: [], selected, wheel };
 
     let lastStickClick = -1e9;
     let flickArmed = true;
     let runReadyUntil = -1e9;
     let running = false;
+    let chordUsed = false; // a sign button was down while the sign button was held, in Quick mode
 
     function emit(type, t, pressT, extra) {
       const ev = { type, t, pressT, dir: { x: left.x, y: left.y, mag: left.mag } };
@@ -98,8 +101,8 @@
           break;
         case 'wheel':
           wheel.open = true;
-          wheel.sign = selected.sign;
-          wheel.item = selected.item;
+          wheel.slot = B.slotOf(selected.sign);
+          if (B.ITEM_BY_ID[selected.item].bomb) wheel.bomb = selected.item;
           emit('wheelOpen', t, t);
           break;
         default:
@@ -148,7 +151,11 @@
           else emit('quickItem', t, at, { aim: false, item: selected.item });
           break;
         case 'sign':
-          if (settings.castMode === 'quick') break;
+          // In Quick mode a tap of the sign button on its own casts the sign picked on the wheel.
+          if (settings.castMode === 'quick') {
+            if (!held && !chordUsed) emit('signCast', t, at, { sign: selected.sign, alt: false, lone: true });
+            break;
+          }
           if (held) emit('signEnd', t, at, { sign: selected.sign });
           else emit('signCast', t, at, { sign: selected.sign, alt: false });
           break;
@@ -156,13 +163,21 @@
           if (runReadyUntil === Infinity) runReadyUntil = t + RUN_GRACE_MS;
           break;
         case 'wheel':
-          wheel.open = false;
-          selected.sign = wheel.sign;
-          selected.item = wheel.item;
-          emit('wheelClose', t, at, { sign: selected.sign, item: selected.item });
+          if (wheel.open) closeWheel(t, at, true);
           break;
         default:
       }
+    }
+
+    // Choose the highlighted entry, or close without changing anything. An empty slot changes nothing.
+    function closeWheel(t, at, choose) {
+      wheel.open = false;
+      const entry = B.WHEEL[wheel.slot];
+      let chose = null;
+      if (choose && entry.kind === 'sign') chose = selected.sign = entry.id;
+      else if (choose && entry.kind === 'item') chose = selected.item = entry.id;
+      else if (choose && entry.kind === 'bomb') chose = selected.item = wheel.bomb;
+      emit('wheelClose', t, at, { sign: selected.sign, item: selected.item, chose, cancelled: !choose });
     }
 
     // Drop a press that is already under way, closing anything it had opened.
@@ -170,6 +185,8 @@
       if (!chordSign[i]) {
         if (role[i] === 'guard') emit('guardUp', t, downAt[i]);
         if (role[i] === 'roll' && holdFired[i]) emit('sprintEnd', t, downAt[i]);
+        if (role[i] === 'sign' && holdFired[i]) emit('signEnd', t, downAt[i], { sign: selected.sign });
+        if (role[i] === 'quick' && holdFired[i]) emit('quickAimEnd', t, downAt[i]);
       }
       consumed[i] = true;
       role[i] = null;
@@ -197,6 +214,10 @@
       const signButton = binds.sign;
       const quick = settings.castMode === 'quick';
       const chordOpen = quick && down[signButton];
+      if (pressed[signButton]) chordUsed = false;
+      if (chordOpen) {
+        for (let i = 0; i < N; i++) if (i !== signButton && down[i] && B.actionFor(binds, i, 'chord')) chordUsed = true;
+      }
 
       // The sign button went down while a sign key was already held: that key no longer means anything.
       if (chordOpen && pressed[signButton]) {
@@ -208,15 +229,18 @@
       // Open the wheel before looking at anything else pressed in the same frame.
       const w = binds.wheel;
       if (pressed[w]) {
+        // Anything already held when the wheel opens belongs to before it: it is dropped until let go.
+        for (let i = 0; i < N; i++) if (i !== w && down[i] && !pressed[i] && !consumed[i]) swallow(i, t);
         consumed[w] = false;
         holdFired[w] = false;
         chordSign[w] = null;
         role[w] = 'wheel';
         press(w, t);
       }
+      // Either stick moves the highlight; it stays put when the stick comes back to the middle.
       if (wheel.open) {
-        if (left.mag > 0.5) wheel.sign = signAt(left.x, left.y);
-        if (right.mag > 0.5) wheel.item = right.x < 0 ? 'crossbow' : 'bomb';
+        const s = right.mag > left.mag ? right : left;
+        if (s.mag > WHEEL_STICK) wheel.slot = slotAt(s.x, s.y);
       }
 
       for (let i = 0; i < N; i++) {
@@ -227,7 +251,17 @@
           role[i] = null;
           const action = B.actionFor(binds, i, 'play');
           const chord = chordOpen && i !== signButton ? B.BY_ID[B.actionFor(binds, i, 'chord')] : null;
-          if (wheel.open && action !== 'pause') consumed[i] = true;
+          if (wheel.open && action !== 'pause') {
+            // While the wheel is open only its own buttons work. A selects, B closes it, the D-pad switches bombs.
+            consumed[i] = true;
+            if (i === binds.select || i === binds.back) {
+              closeWheel(t, t, i === binds.select);
+              consumed[w] = true; // letting go of the wheel button later does nothing more
+            } else if ((i === 14 || i === 15) && B.WHEEL[wheel.slot].kind === 'bomb') {
+              const k = B.BOMBS.indexOf(wheel.bomb) + (i === 15 ? 1 : -1);
+              wheel.bomb = B.BOMBS[(k + B.BOMBS.length) % B.BOMBS.length];
+            }
+          }
           else if (chord && chord.sign) chordSign[i] = chord.sign;
           else {
             role[i] = action;
@@ -276,6 +310,7 @@
       }
       wheel.open = false;
       running = false;
+      chordUsed = false;
       runReadyUntil = -1e9;
       lastStickClick = -1e9;
       state.events = [];
@@ -291,8 +326,11 @@
     }
 
     function select(sign, item) {
-      if (sign) selected.sign = wheel.sign = sign;
-      if (item) selected.item = wheel.item = item;
+      if (sign) selected.sign = sign;
+      if (item) {
+        selected.item = item;
+        if (B.ITEM_BY_ID[item].bomb) wheel.bomb = item;
+      }
     }
 
     return { state, update, latch, reset, select, isHeld: (i) => down[i] && !consumed[i] };
@@ -342,5 +380,5 @@
     };
   }
 
-  return { createPad, createPoller, choosePad, stick, signAt, DEADZONE };
+  return { createPad, createPoller, choosePad, stick, slotAt, DEADZONE };
 });

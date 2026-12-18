@@ -58,7 +58,7 @@
   const BY_ID = {};
   for (const a of ACTIONS) BY_ID[a.id] = a;
 
-  // Clockwise from the top of the wheel. The order is approximate, see the spec.
+  // The five signs. Where each sits on the wheel is in WHEEL.
   const SIGNS = [
     { id: 'aard', name: 'Aard', does: 'A blast that knocks enemies back', alt: 'A blast in every direction', action: 'signAard' },
     { id: 'yrden', name: 'Yrden', does: 'A circle that slows enemies', alt: 'A trap that zaps enemies', action: 'signYrden' },
@@ -69,10 +69,33 @@
   const SIGN_BY_ID = {};
   for (const s of SIGNS) SIGN_BY_ID[s.id] = s;
 
+  // Quick items for RB. The two bombs share the wheel's bomb slot and are switched there with the D-pad.
   const ITEMS = [
-    { id: 'crossbow', name: 'Crossbow' },
-    { id: 'bomb', name: 'Bomb' },
+    { id: 'crossbow', name: 'Crossbow', does: 'Fires a bolt. It knocks a leaping drowner out of the air.' },
+    { id: 'samum', name: 'Samum', bomb: true, does: 'A bomb that blinds and stuns everyone within 3 m.' },
+    { id: 'northern', name: 'Northern Wind', bomb: true, does: 'A bomb that freezes everyone within 3 m.' },
   ];
+  const ITEM_BY_ID = {};
+  for (const it of ITEMS) ITEM_BY_ID[it.id] = it;
+  const BOMBS = ITEMS.filter((it) => it.bomb).map((it) => it.id);
+
+  // The quick access wheel as the game lays it out (checked against three in-game screenshots):
+  // eight slots 45 degrees apart, clockwise from 12 o'clock.
+  const WHEEL = [
+    { id: 'igni', kind: 'sign' },     // 12
+    { id: 'axii', kind: 'sign' },     // 1:30
+    { id: 'aard', kind: 'sign' },     // 3
+    { id: 'bomb', kind: 'bomb' },     // 4:30
+    { id: 'crossbow', kind: 'item' }, // 6
+    { id: 'empty', kind: 'empty' },   // 7:30
+    { id: 'yrden', kind: 'sign' },    // 9
+    { id: 'quen', kind: 'sign' },     // 10:30
+  ];
+  // Slot number for a sign or item id (both bombs share one slot).
+  function slotOf(id) {
+    return WHEEL.findIndex((w) => w.id === (ITEM_BY_ID[id] && ITEM_BY_ID[id].bomb ? 'bomb' : id));
+  }
+  const slotAngle = (id) => slotOf(id) * 45;
 
   const GUIDE = 16;
   const DPAD = [12, 13, 14, 15];
@@ -152,12 +175,14 @@
   const CHOICES = {
     castMode: ['wheel', 'quick'],
     cues: ['full', 'subtle', 'none'],
+    wheelTime: ['slowed', 'paused'],
   };
 
   function defaultSettings() {
     return {
       castMode: 'wheel',
       castChosen: false,
+      wheelTime: 'slowed',
       disengage: false,
       gameSpeed: 1,
       cues: 'full',
@@ -197,7 +222,7 @@
   }
 
   return {
-    BUTTONS, ACTIONS, BY_ID, SIGNS, SIGN_BY_ID, ITEMS, RANGES, CHOICES,
+    BUTTONS, ACTIONS, BY_ID, SIGNS, SIGN_BY_ID, ITEMS, ITEM_BY_ID, BOMBS, WHEEL, slotOf, slotAngle, RANGES, CHOICES,
     defaultBindings, defaultSettings, cleanSettings,
     buttonName, nameOf, actionName, actionFor, conflicts, rebind, refusal, fill,
   };

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const B = require('../js/bindings.js');
-const { choosePad, stick, signAt } = require('../js/input.js');
+const { choosePad, stick, slotAt } = require('../js/input.js');
 const { rig, IDX } = require('./helpers.js');
 
 test('triggers turn on at 0.5 and off at 0.35', () => {
@@ -135,30 +135,153 @@ test('wheel mode: RT casts the selected sign, tap or hold', () => {
   assert.deepEqual(r.types(), ['signCast', 'signEnd']);
 });
 
-test('wheel: hold LB, point the stick, let go to choose', () => {
+// A stick pushed fully toward a clock angle, in degrees clockwise from up.
+const toward = (deg) => [Math.sin((deg * Math.PI) / 180), -Math.cos((deg * Math.PI) / 180)];
+
+test('the wheel has the game\'s layout: eight slots, Igni at 12, Yrden at 9, Aard at 3, the crossbow at 6', () => {
+  const at = (deg) => B.WHEEL[slotAt(...toward(deg))].id;
+  assert.deepEqual([0, 45, 90, 135, 180, 225, 270, 315].map(at), ['igni', 'axii', 'aard', 'bomb', 'crossbow', 'empty', 'yrden', 'quen']);
+  // Each slot owns 45 degrees: 20 either side of a slot still points at it, 25 is the next one.
+  assert.equal(at(20), 'igni');
+  assert.equal(at(-20), 'igni');
+  assert.equal(at(25), 'axii');
+  assert.equal(at(340), 'igni');
+  assert.deepEqual(['igni', 'axii', 'aard', 'samum', 'northern', 'crossbow', 'yrden', 'quen'].map(B.slotAngle), [0, 45, 90, 135, 135, 180, 270, 315]);
+});
+
+test('wheel: hold LB, point a stick, let go to choose', () => {
   const r = rig();
   r.down('LB').step();
   assert.equal(r.pad.state.wheel.open, true);
-  r.stick(0.95, -0.31).step();
-  r.look(1, 0).step();
-  r.stick(0, 0).look(0, 0).step();
+  assert.equal(B.WHEEL[r.pad.state.wheel.slot].id, 'aard', 'it opens on the current sign');
+  r.stick(...toward(270)).step();
+  r.stick(0, 0).step();
+  assert.equal(B.WHEEL[r.pad.state.wheel.slot].id, 'yrden', 'the highlight stays when the stick comes back');
   r.up('LB').step();
   assert.deepEqual(r.types(), ['wheelOpen', 'wheelClose']);
-  assert.deepEqual(r.pad.state.selected, { sign: 'yrden', item: 'bomb' });
+  assert.equal(r.log[1].chose, 'yrden');
+  assert.deepEqual(r.pad.state.selected, { sign: 'yrden', item: 'crossbow' });
 });
 
-test('wheel: other buttons do nothing while it is open', () => {
+test('wheel: the right stick highlights too, and A selects without letting go of LB', () => {
   const r = rig();
   r.down('LB').step();
-  r.down('A', 'X').step();
+  r.look(...toward(315)).step();
+  r.look(0, 0).step();
+  r.down('A').step();
+  assert.equal(r.pad.state.wheel.open, false);
+  assert.equal(r.pad.state.selected.sign, 'quen');
+  r.run(40).up('A').step();
+  r.run(40).up('LB').step();
+  assert.deepEqual(r.types(), ['wheelOpen', 'wheelClose'], 'neither A nor letting go of LB does anything else');
+});
+
+test('wheel: B closes it without changing anything', () => {
+  const r = rig();
+  r.pad.select('igni', 'crossbow');
+  r.down('LB').step();
+  r.stick(...toward(90)).step();
+  r.down('B').step();
+  r.run(40).up('B', 'LB').stick(0, 0).step();
+  assert.deepEqual(r.types(), ['wheelOpen', 'wheelClose']);
+  assert.equal(r.log[1].cancelled, true);
+  assert.deepEqual(r.pad.state.selected, { sign: 'igni', item: 'crossbow' });
+});
+
+test('wheel: the empty slot changes nothing; the crossbow slot picks the crossbow and keeps the sign', () => {
+  const r = rig();
+  r.pad.select('axii', 'samum');
+  r.down('LB').step();
+  r.stick(...toward(225)).step();
   r.up('LB').step();
-  r.run(40).up('A', 'X').step();
+  assert.equal(r.log[1].chose, null);
+  assert.deepEqual(r.pad.state.selected, { sign: 'axii', item: 'samum' });
+  r.down('LB').step();
+  r.stick(...toward(180)).step();
+  r.up('LB').step();
+  assert.deepEqual(r.pad.state.selected, { sign: 'axii', item: 'crossbow' });
+});
+
+test('wheel: on the bomb slot the D-pad switches between Samum and Northern Wind; elsewhere it does nothing', () => {
+  const r = rig();
+  r.down('LB').step();
+  r.down('RIGHT').step();
+  r.up('RIGHT').step();
+  assert.equal(r.pad.state.wheel.bomb, 'samum', 'not on the bomb slot yet');
+  r.stick(...toward(135)).step();
+  r.down('RIGHT').step();
+  r.up('RIGHT').step();
+  assert.equal(r.pad.state.wheel.bomb, 'northern');
+  r.down('LEFT').step();
+  r.up('LEFT').step();
+  r.down('LEFT').step();
+  r.up('LEFT').step();
+  assert.equal(r.pad.state.wheel.bomb, 'northern', 'two kinds, so it wraps round');
+  r.up('LB').step();
+  assert.equal(r.pad.state.selected.item, 'northern');
+  assert.deepEqual(r.types(), ['wheelOpen', 'wheelClose'], 'no sword was drawn');
+});
+
+test('wheel: a button already held when it opens is dropped until let go, with nothing leaking', () => {
+  const r = rig();
+  r.down('A').step();
+  r.run(100).down('LB').step();
+  r.run(300);
+  r.up('A').step();
+  r.run(40).up('LB').step();
+  assert.deepEqual(r.types(), ['wheelOpen', 'wheelClose'], 'no sprint started under the wheel');
+  // Guard held when the wheel opens is lowered, and stays down.
+  const g = rig();
+  g.down('LT').step();
+  g.run(50).down('LB').step();
+  g.run(300).up('LB').step();
+  g.run(50).up('LT').step();
+  assert.deepEqual(g.types(), ['guardDown', 'guardUp', 'wheelOpen', 'wheelClose']);
+  // A held cast is ended when the wheel opens.
+  const s = rig();
+  s.down('RT').step();
+  s.run(260).down('LB').step();
+  s.run(40).up('LB').step();
+  s.run(40).up('RT').step();
+  assert.deepEqual(s.types(), ['signCast', 'signEnd', 'wheelOpen', 'wheelClose']);
+});
+
+test('wheel: RT and every other button do nothing while it is open', () => {
+  const r = rig();
+  r.down('LB').step();
+  r.down('RT', 'X', 'Y', 'LT', 'RB').step();
+  r.run(300);
+  r.up('LB').step();
+  r.run(40).up('RT', 'X', 'Y', 'LT', 'RB').step();
   assert.deepEqual(r.types(), ['wheelOpen', 'wheelClose']);
 });
 
-test('signs sit clockwise from the top', () => {
-  const at = (deg) => signAt(Math.sin((deg * Math.PI) / 180), -Math.cos((deg * Math.PI) / 180));
-  assert.deepEqual([0, 72, 144, 216, 288, 350].map(at), ['aard', 'yrden', 'igni', 'quen', 'axii', 'aard']);
+test('wheel: a remapped wheel button opens it, and LB then does not', () => {
+  const r = rig({ bindings: B.rebind(B.defaultBindings(), 'wheel', 5) });
+  r.down('LB').step();
+  r.run(40).up('LB').step();
+  assert.deepEqual(r.types(), ['quickItem'], 'LB took over the quick item');
+  r.clear();
+  r.down('RB').step();
+  r.stick(...toward(0)).step();
+  r.up('RB').step();
+  assert.deepEqual(r.types(), ['wheelOpen', 'wheelClose']);
+  assert.equal(r.pad.state.selected.sign, 'igni');
+});
+
+test('quick mode: the wheel picks a sign, and a tap of RT on its own casts it; chords stay chords', () => {
+  const r = rig({ castMode: 'quick' });
+  r.down('LB').step();
+  r.stick(...toward(270)).step();
+  r.up('LB').stick(0, 0).step();
+  r.clear().down('RT').step();
+  r.run(60).up('RT').step();
+  assert.deepEqual(r.log.map((e) => [e.type, e.sign]), [['signCast', 'yrden']]);
+  r.clear().down('RT').step();
+  r.run(40).down('A').step();
+  r.run(40).up('RT').step();
+  r.run(40).up('A').step();
+  assert.deepEqual(r.log.map((e) => [e.type, e.sign]), [['signCast', 'aard']], 'RT + A is still Aard, with nothing extra');
 });
 
 test('quick item: tap uses it, hold aims and release fires', () => {

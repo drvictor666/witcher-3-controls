@@ -1,7 +1,7 @@
 // Boot, saved data, the frame loop, and switching between menus, call-outs and fights.
 (function () {
   'use strict';
-  const B = WT.bindings, D = WT.drills, E = WT.enemies, C = WT.combat;
+  const B = WT.bindings, D = WT.drills, E = WT.enemies, C = WT.combat, S = WT.signs;
 
   const SETTINGS_KEY = 'training-yard.settings', STATS_KEY = 'training-yard.stats';
   const MAX_STEP = 0.1;         // longest slice of time one frame may cover, in seconds
@@ -52,7 +52,7 @@
     soundOn: () => audio.on,
     preview: (foes) => view.menuScene(foes),
     leaving: () => (rawPad && input.isHeld(settings.bindings.pause) ? Math.min(1, input.state.holdMs[settings.bindings.pause] / LEAVE_HOLD_MS) : 0),
-    go, skip, chooseCasting, suggested, startDrill, startReactions, startLevel, toggleKind,
+    go, skip, chooseCasting, suggested, startDrill, startReactions, startLevel, startSigns, toggleKind,
     change, restoreDefaults, resetStats, startCapture, swap, resume, restart, leave,
   };
   const ui = WT.ui.createUI(document.getElementById('app'), app);
@@ -66,7 +66,7 @@
     }
     screen = name;
     paused = null;
-    if (name !== 'drill' && name !== 'fight') session = null;
+    if (name !== 'drill' && name !== 'fight' && name !== 'flicks') session = null;
     input.latch();
     canvas.hidden = false;
     ui.show(name, data);
@@ -111,9 +111,14 @@
   }
 
   function toggleKind(id) {
-    const on = app.kinds.includes(id);
-    if (on && app.kinds.length === 1) return; // something has to swing
-    app.kinds = E.KINDS.map((k) => k.id).filter((k) => (k === id ? !on : app.kinds.includes(k)));
+    const kinds = E.cleanKinds(app.kinds);
+    if (id === 'heavy') {
+      app.kinds = E.nextHeavy(kinds);
+      return;
+    }
+    const on = kinds.includes(id);
+    if (on && kinds.length === 1) return; // something has to swing
+    app.kinds = E.cleanKinds(on ? kinds.filter((k) => k !== id) : kinds.concat(id));
   }
 
   // ---- Remapping -----------------------------------------------------------------------------------------
@@ -184,6 +189,7 @@
   }
 
   function startReactions() {
+    app.kinds = E.cleanKinds(app.kinds);
     const reactions = C.createReactions({ kinds: app.kinds, rng: C.makeRng(seed()), tune: settings });
     begin({ kind: 'reactions', reactions, combat: reactions.combat, again: startReactions }, 'fight');
     view.enterFight(session.combat);
@@ -196,6 +202,113 @@
     const sword = swords.length === 1 ? `<span>Draw your ${swords[0]} sword: ${ui.key(swords[0])}</span>` : '<span>Steel for people, silver for monsters: ' + ui.key('steel') + ui.key('silver') + '</span>';
     begin({ kind: 'level', level, combat, again: () => startLevel(id), banner: { html: `<b>${ui.esc(level.name)}</b><span>${ui.fill(level.lesson)}</span>${sword}`, until: now + 3000, lesson: true } }, 'fight');
     view.enterFight(combat);
+  }
+
+  // Sign practice. Flicks: an empty yard and a sign's name. Read the fight and Under pressure: one staged situation a rep.
+  function startSigns(stage) {
+    if (stage === 'flicks') {
+      const combat = C.createCombat({ foes: [], rng: C.makeRng(seed()), tune: settings, training: true });
+      begin({ kind: 'flicks', stage, combat, flicks: null, again: () => startSigns(stage) }, 'flicks');
+      view.enterFight(combat);
+      return;
+    }
+    const read = S.createRead({ stats, rng: C.makeRng(seed()), pressure: stage === 'pressure' });
+    begin({ kind: 'read', stage, read, combat: null, again: () => startSigns(stage) }, 'fight');
+    nextRep();
+  }
+
+  function nextRep() {
+    const s = session;
+    const sit = s.read.next(now - s.offset);
+    if (!sit) return endSigns(s.read.results());
+    const pressure = s.read.stage === 'pressure';
+    const combat = C.createCombat({
+      // The extra attacker is a bandit, or a drowner when a lone bandit is the situation to read.
+      foes: pressure ? sit.foes.concat([sit.id === 'bandit' ? 'drowner' : 'bandit']) : sit.foes, attackers: pressure ? 2 : 1, pause: [0.6, 1.4],
+      rng: C.makeRng(seed()), tune: settings, training: true, lead: pressure ? 0.6 : 1.2,
+    });
+    // The situation walks in from 7 m; under pressure a bandit is already on the player.
+    const p = combat.player;
+    combat.enemies.forEach((e, i) => {
+      const extra = pressure && i === combat.enemies.length - 1;
+      const n = extra ? 1 : sit.foes.length;
+      const a = extra ? -0.7 : (n === 1 ? 0 : -0.45 + (0.9 * i) / (n - 1));
+      const d = extra ? 2.8 : 7;
+      e.x = p.x + Math.sin(p.h + a) * d;
+      e.z = p.z + Math.cos(p.h + a) * d;
+      e.h = Math.atan2(p.x - e.x, p.z - e.z);
+    });
+    s.foes = combat.enemies.filter((e, i) => !(pressure && i === combat.enemies.length - 1)).map((e) => e.id);
+    s.combat = combat;
+    s.repEndAt = 0;
+    s.readVerdict = null;
+    s.verdict = null;
+    s.lastHit = null; // ids start again in each rep: an old hit must not name the new enemy
+    s.banner = { html: '<b>Which sign?</b><span>Read the enemy, then cast.</span>', until: now + 1600 };
+    view.enterFight(combat);
+  }
+
+  function endSigns(r) {
+    stats.signRuns[r.stage] = { accuracy: r.accuracy, castMs: r.castMs };
+    audio.play('done');
+    finish('signsResults', r);
+  }
+
+  function playFlicks(pad, real) {
+    const s = session, c = s.combat;
+    const t = now - s.offset;
+    const dt = real * settings.gameSpeed * c.timeScale();
+    c.setMove(STILL, view.yaw);
+    c.player.stamina = 100; // practice, not stamina management
+    c.advance(dt);
+    if (!s.flicks && t - s.startAt >= READY_MS) s.flicks = S.createFlicks({ settings, stats, rng: C.makeRng(seed()), now: t });
+    const f = s.flicks;
+    for (const ev of pad.events) {
+      if (ev.type === 'pause') return pause('pause');
+      if (['signCast', 'signEnd', 'wheelOpen', 'wheelClose', 'guardDown', 'guardUp'].includes(ev.type)) c.handle(ev);
+      const said = f ? f.handle(ev, ev.t - s.offset) : null;
+      if (said === 'wrong') audio.play('wrong');
+      else if (said === 'right') audio.play('right');
+    }
+    for (const ev of c.drain()) onFightEvent(ev);
+    view.fight(c, pad.right, dt, real);
+    if (!f) return;
+    f.tick(t);
+    if (f.done) endSigns(f.results());
+  }
+
+  function playRead(pad, real) {
+    const s = session, c = s.combat;
+    const r = s.read;
+    let dt = real * settings.gameSpeed * c.timeScale();
+    if (s.stop > 0) {
+      s.stop -= real;
+      dt = 0;
+    }
+    c.setMove(c.wheel ? STILL : pad.left, view.yaw);
+    c.advance(dt);
+    for (const ev of pad.events) {
+      if (ev.type === 'pause') return pause('pause');
+      c.handle(ev);
+    }
+    const t = now - s.offset;
+    for (const ev of c.drain()) {
+      onFightEvent(ev);
+      if (r.waiting) continue;
+      let res = null;
+      if (ev.type === 'sign') res = r.cast(ev.sign, t);
+      else if (ev.type === 'impact' && s.foes.includes(ev.enemy)) res = r.late(t);
+      else if (ev.type === 'judged' && !s.foes.includes(ev.enemyId)) r.defend(ev.verdict);
+      if (res) {
+        s.readVerdict = { j: { head: res.head, advice: res.says, verdict: res.verdict === 'right' ? 'counter' : res.verdict }, at: now };
+        s.repEndAt = now + 2400;
+        audio.play(res.verdict === 'right' ? 'right' : 'wrong');
+      }
+    }
+    // The sign's result stays up over the other enemy's blows until the next rep.
+    if (s.readVerdict) s.verdict = s.readVerdict;
+    view.fight(c, pad.right, dt, real);
+    if (s.repEndAt && now >= s.repEndAt) nextRep();
   }
 
   function finish(name, data) {
@@ -226,7 +339,7 @@
   function leave() {
     const kind = session && session.kind;
     save(STATS_KEY, stats);
-    go({ drill: 'callouts', reactions: 'reactions', level: 'sparring' }[kind] || 'home');
+    go({ drill: 'callouts', reactions: 'reactions', level: 'sparring', flicks: 'signs', read: 'signs' }[kind] || 'home');
   }
 
   // ---- Playing: one frame ----------------------------------------------------------------------------------
@@ -291,7 +404,8 @@
         break;
       case 'note': s.note = { text: ev.text, at: now }; break;
       case 'wave': s.banner = { html: `<b>Wave ${ev.wave}</b>`, until: Math.max(now + 2200, ev.wave === 1 && s.banner ? s.banner.until : 0) }; break;
-      case 'waveDone': s.note = { text: 'Wave cleared. You get 20 health and a bomb back.', at: now }; break;
+      case 'waveDone': s.note = { text: 'Wave cleared. You get 20 health and one of each bomb back.', at: now }; break;
+      case 'reactionVerdict': s.verdict = { j: ev.j, at: now }; break;
       case 'judged':
         D.recordJudged(stats, ev);
         s.verdict = { j: ev, at: now };
@@ -416,6 +530,8 @@
     if (capture) watchCapture(pad);
     else if (playing && pad) {
       if (session.kind === 'drill') playDrill(pad);
+      else if (session.kind === 'flicks') playFlicks(pad, real);
+      else if (session.kind === 'read') playRead(pad, real);
       else playFight(pad, real);
     } else if (screen === 'check' && pad) {
       ui.events(pad.events);
@@ -461,6 +577,16 @@
     get settings() { return copy(settings); },
     get stats() { return copy(stats); },
     get selected() { return copy(input.state.selected); },
+    get signs() {
+      const s = session;
+      if (!s || (s.kind !== 'flicks' && s.kind !== 'read')) return null;
+      if (s.kind === 'flicks') {
+        const f = s.flicks;
+        return f && { stage: 'flicks', number: f.number, length: f.length, sign: f.sign, hint: f.hint, waiting: f.waiting, done: f.done, message: f.message };
+      }
+      const r = s.read;
+      return { stage: r.stage, number: r.number, length: r.length, situation: r.situation && r.situation.id, sign: r.situation && r.situation.sign, waiting: r.waiting, done: r.done, result: r.result && copy(r.result) };
+    },
     get drill() {
       const d = session && session.drill;
       return d && { number: d.number, length: d.length, waiting: d.waiting, hint: d.hint, done: d.done, message: d.message, step: d.step && copy(d.step) };
@@ -472,7 +598,7 @@
       return {
         t: c.t, over: c.over, wave: c.wave, tally: copy(c.tally), count: session.reactions ? session.reactions.list.length : null,
         verdict: session.verdict ? session.verdict.j.verdict : null,
-        player: { x: p.x, z: p.z, act: p.act, health: p.health, stamina: p.stamina, sword: p.sword, lock: p.lock, guard: p.guard },
+        player: { x: p.x, z: p.z, act: p.act, at: p.at, health: p.health, stamina: p.stamina, sword: p.sword, lock: p.lock, guard: p.guard },
         enemies: c.enemies.map((e) => ({
           id: e.id, type: e.type, state: e.state, health: e.health, x: e.x, z: e.z, sword: e.def.sword,
           swing: e.swing && !e.swing.foe ? { id: e.swing.id, kind: e.swing.kind, attack: e.swing.atk.id, state: e.swing.state, left: c.timeToImpact(e.swing) } : null,

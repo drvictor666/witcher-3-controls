@@ -13,7 +13,7 @@ There is nothing to install and you don't need the internet.
 
 The first time, it asks how you cast signs:
 
-- **Wheel**: hold LB, pick a sign, then RT casts it. This is the game's default.
+- **Wheel**: hold LB, pick a sign with a stick, let go, then RT casts it. This is the game's default.
 - **Quick**: hold RT and press a button. Choose this only if you turned on Quick Sign Casting in the game's options.
 
 Not sure? Choose Wheel. You can change it later in Settings.
@@ -40,17 +40,37 @@ The home screen lists them in a good order, and suggests a next step based on yo
 
 - **Button check.** A big controller on screen. Press anything and it says what that does in the game, including holds and button combinations. No score. Use it as a cheat sheet.
 - **Call-outs.** An action appears, you press its button. 30 in a set, about 2 minutes. Sets: Core combat, Signs, Tools, Everything, and Sequences (short combinations). The button is shown at first and fades out as you get it right. It asks more often about the ones you get wrong.
-- **Reactions.** 20 attacks from one enemy at a time, and you answer each one. Light swings: tap LT just before the hit to counter. Heavy swings: dodge with B. Charges: roll with A. After each attack a bar shows whether you were early or late. Choose which kinds of attack to practise. The attacks get quicker as you get them right.
+- **Reactions.** 20 attacks from one enemy at a time, and you answer each one. Light swings: tap LT just before the hit to counter. Heavy swings: dodge with B. Charges: roll with A. After each attack a bar shows whether you were early or late. Choose which kinds of attack to practise. The attacks get quicker as you get them right. Heavy swings can be set to Off, Dodge, or **Sidestep and strike**: dodge sideways past each heavy swing, then hit its open side within a second.
+- **Signs.** Casting the right sign in a fight, 15 at a time, in three stages:
+  - **Flicks**: a sign's name appears; cast it as fast as you can. At first the wheel shows where it is; that stops once you pick it quickly three times in a row.
+  - **Read the fight**: no name this time. An enemy walks in and you choose the sign: Aard for a raised shield, Yrden for a wraith, Igni for drowners, Quen for an axe you can't parry, Axii for a lone fighter. Cast it before it attacks.
+  - **Under pressure**: the same, while another enemy keeps attacking you, so you counter or dodge as you choose.
 - **Sparring.** Full fights, eight levels. Each level teaches one thing, such as countering, dodging an axe, or using Yrden on a wraith.
-- **Progress.** Your numbers: how often you get each action right and how fast, which buttons you mix up, your counter timing, and your best fight on each level.
-- **Settings.** Sign casting, Remastered disengage, fight speed, attack cues, counter window, rumble, sound, and remapping buttons.
+- **Progress.** Your numbers: how often you get each action right and how fast, which buttons you mix up, how each sign goes in Signs, your counter timing, and your best fight on each level.
+- **Settings.** Sign casting, time while the wheel is open, Remastered disengage, fight speed, attack cues, counter window, rumble, sound, and remapping buttons.
+
+## The sign wheel
+
+Hold LB and the wheel opens, laid out as in the game: Igni at the top, Axii and Aard on the right, Quen and Yrden on the left; underneath, bombs at half past four, the crossbow at six, and an empty slot at half past seven. The yard goes dark and time slows down.
+
+- Point either stick at a slot. It stays picked when you let the stick go back.
+- Let go of LB, or press A, to choose it. B closes the wheel and changes nothing.
+- On the bomb slot, the D-pad left and right switch between Samum (blinds and stuns) and Northern Wind (freezes).
+- A sign you choose is the one RT casts. An item you choose is the one RB uses.
+
+In Settings, **Time while the wheel is open** is Slowed (the game since patch 4.04) or Paused (the game before it).
+
+## The sidestep
+
+B is a short hop, not a roll. Push the stick sideways as you press B and you skip past a heavy swing while still facing the enemy; that leaves its side open for a moment, and a fast or strong attack there does more damage and staggers it. Dodging straight back is safe too, but leaves you too far away to hit. A is the roll, for getting out of the way of a charge.
 
 ## A 10 to 15 minute routine
 
 1. **Button check**, 1 minute. Press everything once.
 2. **Call-outs**, two sets, about 4 minutes. Core combat first, then Signs or Sequences.
 3. **Reactions**, two rounds, about 3 minutes, with all three kinds of attack on.
-4. **Sparring**, about 5 minutes. Play the first level you haven't won yet.
+4. **Signs**, one stage, about 2 minutes. Flicks first; Read the fight once Flicks feels easy.
+5. **Sparring**, about 5 minutes. Play the first level you haven't won yet.
 
 Then play the game.
 
@@ -86,7 +106,8 @@ It needs an internet connection when you start it. Progress on the Deck is kept 
 
 Most of the button layout comes from CD Projekt Red's own Xbox manual. A few things could not be checked:
 
-- **Where each sign sits on the LB wheel.** Here they go Aard, Yrden, Igni, Quen, Axii, clockwise from the top. The game may differ.
+- **The wheel's buttons.** Where each slot sits was checked against screenshots of the game. Which stick moves the highlight, whether letting go of LB chooses, which button switches bombs, and whether RT works while the wheel is open could not be checked. Here both sticks work, LB and A both choose, the D-pad switches bombs, and RT does nothing while the wheel is open.
+- **The sidestep.** That B is a short hop that keeps you facing the enemy comes from player guides, not the manual. The open side after a sidestep, and its extra damage, are this yard's way of teaching it.
 - **The counter window.** A tap of LT counts as a counter up to 0.40 seconds before the hit. That number comes from one modder who measured it in the original game. You can change it in Settings, Counter window.
 - **The Quick Sign Casting buttons.** Holding RT and pressing a button to cast is confirmed. Which button gives which sign (A Aard, Y Yrden, LT Igni, B Quen, X Axii) comes from a 2023 Steam guide. If one is different in your game, change it in Settings, Remap buttons.
 

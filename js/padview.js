@@ -42,12 +42,14 @@
   };
   const ITEM_ART = {
     crossbow: '<path d="M20 4v32M6 14c5-7 23-7 28 0M6 14l14 8 14-8M15 33h10"/>',
-    bomb: '<circle cx="18" cy="24" r="11"/><path d="M25 15l4-5M29 10c2-3 5-2 5 1"/>',
+    // A round bomb with a fuse: Samum with a flash, Northern Wind with a frost star.
+    samum: '<circle cx="18" cy="24" r="11"/><path d="M25 15l4-5M29 10c2-3 5-2 5 1M18 18v12M12 24h12M14 20l8 8M22 20l-8 8"/>',
+    northern: '<circle cx="18" cy="24" r="11"/><path d="M25 15l4-5M29 10c2-3 5-2 5 1M18 17v14M12 20.5l12 7M24 20.5l-12 7"/>',
   };
   const SWORD_ART = '<path d="M32 4l-2 8-15 15-4-4L26 8zM9 21l8 8M11 27l-6 6"/>';
   const art = (inner, label) => `<svg class="art" viewBox="0 0 40 40" role="img" aria-label="${label}">${inner}</svg>`;
   const signIcon = (id) => art(SIGN_ART[id], B.SIGN_BY_ID[id].name);
-  const itemIcon = (id) => art(ITEM_ART[id], id);
+  const itemIcon = (id) => art(ITEM_ART[id], B.ITEM_BY_ID[id] ? B.ITEM_BY_ID[id].name : id);
   const swordIcon = () => art(SWORD_ART, 'Sword');
 
   // ---- The live pad ------------------------------------------------------------------------------

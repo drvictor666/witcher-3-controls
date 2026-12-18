@@ -40,7 +40,30 @@
     { id: 'parry', name: 'Light swings', answer: 'Counter', about: 'Tap {guard} just before the hit' },
     { id: 'heavy', name: 'Heavy swings', answer: 'Dodge', about: 'These break a block. Dodge with {dodge}' },
     { id: 'wide', name: 'Charges', answer: 'Roll', about: 'Too big for a dodge. Roll with {roll}' },
+    { id: 'flank', name: 'Heavy swings: sidestep and strike', answer: 'Punish', about: 'Dodge sideways past it, then hit its side' },
   ];
+
+  // Heavy swings in Reactions are one setting with three states: off, answered with a dodge ('heavy'),
+  // or answered with a sidestep and a strike ('flank'). The two answers never run together.
+  const HEAVY = [{ id: 'off', name: 'Off' }, { id: 'heavy', name: 'Dodge' }, { id: 'flank', name: 'Sidestep and strike' }];
+  function heavyMode(kinds) {
+    return kinds.includes('flank') ? 'flank' : kinds.includes('heavy') ? 'heavy' : 'off';
+  }
+  // Any list of kinds made valid: known ids only, in order, at most one heavy answer, never empty.
+  function cleanKinds(list) {
+    const ids = KINDS.map((k) => k.id);
+    let out = ids.filter((id) => Array.isArray(list) && list.includes(id));
+    if (out.includes('flank')) out = out.filter((id) => id !== 'heavy');
+    return out.length ? out : ['parry', 'heavy', 'wide'];
+  }
+  // The next heavy setting: Off, Dodge, Sidestep and strike, round again; Off is skipped when nothing else is on.
+  function nextHeavy(kinds) {
+    const rest = cleanKinds(kinds).filter((id) => id !== 'heavy' && id !== 'flank');
+    const order = ['off', 'heavy', 'flank'];
+    let next = order[(order.indexOf(heavyMode(kinds)) + 1) % 3];
+    if (next === 'off' && !rest.length) next = 'heavy';
+    return cleanKinds(next === 'off' ? rest : rest.concat(next));
+  }
 
   // attackers: how many may wind up at once. pause: seconds between attacks, [shortest, longest].
   const LEVELS = [
@@ -54,5 +77,5 @@
     { id: 'l8', n: 8, name: 'Endless', lesson: 'Mixed waves that keep growing. Last as long as you can.', foes: [], endless: true, attackers: 2, pause: [0.8, 1.7] },
   ];
 
-  return { ATTACKS, ENEMIES, KINDS, LEVELS };
+  return { ATTACKS, ENEMIES, KINDS, LEVELS, HEAVY, heavyMode, cleanKinds, nextHeavy };
 });

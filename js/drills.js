@@ -132,6 +132,11 @@
     return name;
   }
 
+  // The sign button on its own, in Quick mode, where the chord was wanted.
+  function loneMessage(key, settings) {
+    return 'That was ' + B.nameOf(settings.bindings, 'sign') + ' on its own, which casts the sign picked on the wheel. ' + KEYS[key].name + ' is ' + pressWords(key, settings) + '.';
+  }
+
   function wrongMessage(want, got, settings) {
     const k = KEYS[want.key];
     const b = settings.bindings;
@@ -156,7 +161,7 @@
   // ---- Stats -------------------------------------------------------------------------------------
 
   function emptyStats() {
-    return { version: 1, checked: false, sets: {}, actions: {}, mixups: [], offsets: [], kinds: {}, reactionRuns: 0, cueRuns: {}, levels: {} };
+    return { version: 1, checked: false, sets: {}, actions: {}, mixups: [], offsets: [], kinds: {}, reactionRuns: 0, cueRuns: {}, levels: {}, steps: {}, signs: {}, signRuns: {} };
   }
 
   function cleanStats(raw) {
@@ -164,7 +169,7 @@
     if (!raw || typeof raw !== 'object' || raw.version !== 1) return out;
     out.checked = raw.checked === true;
     out.reactionRuns = Number.isFinite(raw.reactionRuns) ? raw.reactionRuns : 0;
-    for (const f of ['sets', 'kinds', 'levels', 'cueRuns']) if (raw[f] && typeof raw[f] === 'object') out[f] = raw[f];
+    for (const f of ['sets', 'kinds', 'levels', 'cueRuns', 'steps', 'signs', 'signRuns']) if (raw[f] && typeof raw[f] === 'object') out[f] = raw[f];
     if (raw.actions && typeof raw.actions === 'object') {
       for (const key of Object.keys(raw.actions)) {
         const a = raw.actions[key];
@@ -244,6 +249,7 @@
   }
 
   function recordJudged(stats, j) {
+    if (j.step) stats.steps[j.step] = (stats.steps[j.step] || 0) + 1;
     const k = stats.kinds[j.kind] || (stats.kinds[j.kind] = { recent: [] });
     k.recent.push(isGood(j) ? 1 : 0);
     trim(k.recent, KEEP_RESULTS);
@@ -381,6 +387,18 @@
       if (!got || ev.pressT < stepAt) return null;
       // Opening the wheel is part of casting in wheel mode, not an answer.
       if (got.key === 'wheel' && KEYS[s.key].sign && settings.castMode !== 'quick') return null;
+      // Quick mode practises the chords; the sign button on its own casts whatever the wheel last picked.
+      if (ev.type === 'signCast' && ev.lone && settings.castMode === 'quick' && KEYS[s.key].sign) {
+        if (!missed) {
+          recordMistake(stats, s.key, got.key);
+          missed = true;
+          d.log.push({ key: s.key, got: got.key, wrong: true });
+        }
+        d.message = loneMessage(s.key, settings);
+        d.tone = 'wrong';
+        d.hint = true;
+        return 'wrong';
+      }
       if (got.key === s.key && (!s.dir || got.dir === s.dir)) return right(ev.pressT, t);
       // Counter then strike, with the second button down before LT is let go: both were right.
       const next = d.prompt.steps[d.stepIndex + 1];
@@ -457,6 +475,13 @@
         return { text: NAMES[kind] + ' still catch you. ' + FIX[kind] + ' for those in Reactions.', go: 'reactions' };
       }
     }
+    // Sign practice: start it once Reactions is under way, and come back to the sign picked wrong most.
+    const signs = stats.signs || {};
+    if (!Object.keys(signs).length) return { text: 'Casting signs in a fight is next. Try Flicks in Signs.', go: 'signs' };
+    const shaky = Object.keys(signs).filter((id) => signs[id].recent.length >= 4)
+      .map((id) => ({ id, rate: signs[id].recent.reduce((x, y) => x + y, 0) / signs[id].recent.length }))
+      .sort((a, b) => a.rate - b.rate)[0];
+    if (shaky && shaky.rate < 0.6) return { text: 'You often miss ' + KEYS[shaky.id].name + '. Do a round of Flicks in Signs.', go: 'signs' };
     if (settings.cues === 'full' && stats.cueRuns.full >= 80) {
       return { text: 'You answered ' + stats.cueRuns.full + '% in Reactions. Set attack cues to Subtle and try again.', go: 'settings' };
     }
@@ -472,7 +497,7 @@
   }
 
   return {
-    SET_LENGTH, CLEAN_MS, CLEAN_TO_FADE, HINT_DELAY_MS, DIRS, KEYS, SETS,
+    loneMessage, SET_LENGTH, CLEAN_MS, CLEAN_TO_FADE, HINT_DELAY_MS, DIRS, KEYS, SETS,
     buildPrompts, answerOf, dirOf, hintFor, pressWords, wrongMessage,
     emptyStats, cleanStats, median, accuracyOf, mixupPairs, weightOf, pick,
     recordRight, recordMistake, recordJudged, recordReactions, recordLevel, isGood,

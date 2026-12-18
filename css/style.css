@@ -171,20 +171,49 @@ button:focus { outline: none; }
 .ticks .miss { background: none; border: 0.2rem solid var(--danger); }
 .padspot.small { position: absolute; right: 1.6rem; bottom: 1.3rem; }
 
-/* ---- The wheel ---- */
-.wheel { position: absolute; z-index: 5; left: 50%; top: 54%; width: 25rem; transform: translate(-50%, -50%); padding: 1rem 1rem 0.8rem; background: var(--ink); color: var(--snow); --fg: var(--snow); --bg: var(--ink); text-align: center; }
-.wheel > svg { display: block; width: 100%; }
-.wheel path, .wheel rect { fill: #26312e; }
-.wheel .art, .wheel .art path, .wheel .art circle { fill: none; stroke: var(--snow); width: 100%; height: 100%; }
-.wheel text { fill: var(--snow); font: 700 21px var(--text); }
-.wheel text.small { font-size: 16px; }
-.wheel g.on > path, .wheel g.on > rect { fill: var(--snow); }
-.wheel g.on text { fill: var(--ink); }
-.wheel g.on .art path, .wheel g.on .art circle { stroke: var(--ink); }
-.wheel p { margin-top: 0.5rem; font-size: 1.05rem; }
+/* ---- The wheel, drawn as the game draws it ---- */
+.wheel { position: absolute; z-index: 5; left: 50%; top: 54%; width: 25rem; transform: translate(-50%, -50%); padding: 0.8rem 1rem; background: var(--ink); color: var(--snow); --fg: var(--snow); --bg: var(--ink); text-align: center; }
+.wheel > svg { display: block; width: 100%; overflow: visible; }
+.wheel .poly { fill: none; stroke: #9aa3a1; stroke-width: 1.3; opacity: 0.6; }
+.wheel .chevron { fill: none; stroke: #efe6cf; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.wheel .disc { fill: #0d1211; stroke: #5d6765; stroke-width: 1.6; }
+.wheel .halo, .wheel .halo2 { fill: none; stroke: #efe6cf; stroke-width: 2.2; opacity: 0; }
+.wheel .halo2 { stroke-width: 1.3; }
+.wheel .slot.on .halo, .wheel .slot.on .halo2 { opacity: 1; }
+.wheel .slot.on .disc { stroke: #efe6cf; }
+.wheel .art, .wheel .art path, .wheel .art circle { fill: none; stroke: var(--tint, #e7ebea); stroke-width: 2.7; width: 100%; height: 100%; }
+.wheel text { fill: #e7ebea; text-anchor: middle; font: 700 13px var(--text); }
+/* The game labels signs in small capitals inside the slot; the one place the interface uses capitals. */
+.wheel text.caps { font-size: 11.5px; letter-spacing: 0.04em; }
+.wheel text.name { font-size: 13.5px; font-weight: 500; }
+.wheel text.mid { font-size: 18px; font-weight: 500; }
+.wheel text.pick { font-size: 14px; fill: #bcc6c6; }
+.wheel .count circle { fill: #0d1211; stroke: #6b7472; stroke-width: 1.2; }
+.wheel .count text { font-size: 13px; }
+.wheel .count.none { display: none; }
+.wheel .target { fill: none; stroke: var(--tint, #e7ebea); stroke-width: 3; stroke-dasharray: 7 6; opacity: 0; }
+.wheel .slot.pulse .target { opacity: 1; animation: target-breathe 1.1s ease-in-out infinite alternate; }
+@keyframes target-breathe { from { opacity: 0.35; stroke-dashoffset: 0; } to { opacity: 1; stroke-dashoffset: 13; } }
+@media (prefers-reduced-motion: reduce) { .wheel .slot.pulse .target { animation: none; opacity: 1; } }
+.wheel .says { margin: 0.4rem auto 0; padding: 0.3rem 1rem 0.4rem; border: 1px solid #6b7472; background: #0d1211; font-size: 1rem; }
+.wheel .prompts { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin-top: 0.55rem; font-size: 1rem; }
+.wheel .prompts span { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+.wheel .prompts .key { font-size: 0.9rem; }
+.wheel .letgo { margin-top: 0.25rem; font-size: 1rem; color: var(--fog); }
+/* In a fight and in sign practice: no panel; the yard dims behind it and the wheel's middle sits at 42% of the screen. */
+.wheel.game { top: 15.8vh; transform: translateX(-50%); width: max-content; padding: 0; background: none; }
+.wheel.game > svg { height: 55vh; width: auto; margin-inline: auto; }
+/* Text under the game wheel scales with the wheel (the screen's height), not the width, so it stays clear of the HUD. */
+.wheel.game .says { width: max-content; min-width: 47vh; max-width: 90vw; margin-top: 0.8vh; padding: 0.5vh 1.8vh 0.6vh; font-size: max(16px, 1.9vh); }
+.wheel.game .prompts { margin-top: 1.1vh; gap: 0.4vh 2.2vh; font-size: max(16px, 1.85vh); }
+.wheel.game .prompts .key { font-size: 0.9em; }
+.wheel.game .letgo { margin-top: 0.3vh; font-size: max(16px, 1.85vh); }
+#scene.dim { filter: brightness(0.25) saturate(0.7); }
+.hud.wheel-on .verdict, .hud.wheel-on .banner, .hud.wheel-on .note { visibility: hidden; }
 /* Off to the side in a drill, so the call-out and its hint stay readable; over the pad body in Button check, clear of its labels. */
 .drill .wheel { left: 2rem; top: auto; bottom: 4.5rem; transform: none; width: min(19rem, 30vw, 46vh); }
 .check .wheel { top: 56%; width: min(21rem, 29vw, 44vh); }
+.drill .wheel .prompts, .check .wheel .prompts, .drill .wheel .says, .check .wheel .says { display: none; }
 
 /* ---- Results, progress, settings, remap ---- */
 .results { height: 100%; max-width: 72rem; margin-inline: auto; padding: 3.2rem 3rem 1.2rem; display: flex; flex-direction: column; gap: 1.8rem; }
@@ -299,7 +328,21 @@ aside .aside-note { margin-top: 1.6rem; padding-top: 1rem; border-top: 1px solid
 .chord { display: flex; gap: 1rem; padding: 0.5rem 1rem 0.6rem; background: var(--ink); font-weight: 700; font-size: 1.15rem; white-space: nowrap; }
 .hud .padspot.small { padding: 0.6rem 0.8rem 0.5rem; background: var(--ink); }
 .hud .padspot.small:empty { display: none; } /* "Controller on screen" is off */
-.hud .wheel { top: 47%; width: min(25rem, 50vh); }
+
+/* ---- Sign practice ---- */
+.flick { top: 1.4rem; left: 15rem; right: 15rem; display: grid; justify-items: center; gap: 0.6rem; text-align: center; }
+.flick .call { padding: 0.06em 0.45em 0.14em; background: var(--ink); color: var(--snow); font-size: max(72px, 9vh); }
+.flick .call.answered { color: var(--stone); }
+.flick .hints { height: auto; padding: 0.35rem 1.1rem 0.45rem; background: var(--ink); font-size: 1.9rem; }
+.flick .hints:empty { display: none; }
+.hud.wheel-on .flick .hints { visibility: hidden; }
+.flick-say { left: 50%; bottom: 4.6rem; transform: translateX(-50%); max-width: 44rem; padding: 0.45rem 1.2rem 0.6rem; background: var(--ink); color: var(--snow); font-size: 1.4rem; font-weight: 700; text-align: center; }
+.flick-say:empty { display: none; }
+.flick-say.wrong { background: var(--danger); color: #fff; }
+
+.signrows li { display: grid; grid-template-columns: 1fr 4.5rem 4.5rem 4.5rem; text-align: right; }
+.signrows li span:first-child { text-align: left; }
+.signrows .head { color: var(--soft); font-size: 1rem; }
 
 /* ---- Small windows (the interface no longer scales down below 16 px) ---- */
 @media (max-width: 899px) {
@@ -316,4 +359,12 @@ aside .aside-note { margin-top: 1.6rem; padding-top: 1rem; border-top: 1px solid
 }
 @media (max-height: 650px) {
   .column { padding-top: 1.4rem; gap: 0.6rem; }
+}
+/* Short windows: the game wheel's prompts reach the health block, the Flicks word reaches the wheel, and Home is long. */
+@media (max-height: 680px) {
+  .hud.wheel-on .me { visibility: hidden; }
+  .flick { left: auto; right: 1.6rem; justify-items: end; }
+  .home h1 { font-size: 3.2rem; }
+  .home .next { padding: 0.5rem 0.8rem 0.6rem; font-size: 1.15rem; }
+  .home .list button span { display: none; }
 }

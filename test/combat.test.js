@@ -369,6 +369,101 @@ test('a well-timed roll the wall cuts short says so, not "Roll with A"', () => {
   assert.ok(!/wall/.test(open.judged()[0].advice));
 });
 
+// ---- The sidestep -------------------------------------------------------------------------------
+
+test('a dodge keeps Geralt facing the enemy all the way, sideways or back', () => {
+  for (const dir of ['left', 'right', 'back']) {
+    const d = duel('axeman', 'overhead', { lead: 9 });
+    d.press('dodge', { dir: STICK[dir] });
+    for (let i = 0; i < 54; i++) {
+      d.tick(STICK[dir]);
+      if (d.p.act !== 'dodge') break;
+      const want = Math.atan2(d.e.x - d.p.x, d.e.z - d.p.z);
+      // Facing is set as Geralt moves, before the enemy takes its own step in the same tick, so allow a degree.
+      assert.ok(Math.abs(C.wrap(d.p.h - want)) < 0.02, `${dir}: facing ${d.p.h.toFixed(3)} instead of ${want.toFixed(3)}`);
+    }
+  }
+});
+
+test('without lock-on a dodge keeps facing the enemy it started on, even when another comes nearer', () => {
+  for (const [dir, step] of [['right', 'side'], ['none', 'back']]) {
+    const d = duel('axeman', 'overhead');
+    const bandit = d.c.spawn('bandit', -4, -0.5);
+    bandit.nextAt = 99;
+    d.until(0.2);
+    const ax = d.e;
+    let nearerChanged = false;
+    d.press('dodge', { dir: STICK[dir] });
+    for (let i = 0; i < 54 && (i === 0 || d.p.act === 'dodge'); i++) {
+      d.tick(STICK[dir]);
+      if (d.p.act !== 'dodge') break;
+      if (Math.hypot(bandit.x - d.p.x, bandit.z - d.p.z) < Math.hypot(ax.x - d.p.x, ax.z - d.p.z)) nearerChanged = true;
+      const want = Math.atan2(ax.x - d.p.x, ax.z - d.p.z);
+      assert.ok(Math.abs(C.wrap(d.p.h - want)) < 0.02, `${dir}: turned away from the axeman`);
+    }
+    if (dir === 'right') assert.ok(nearerChanged, 'the bandit really did come nearer mid-dodge');
+    d.run(0.5);
+    const j = d.judged().find((v) => v.enemy === 'axeman');
+    assert.equal(j.verdict, 'dodged', dir);
+    assert.equal(j.step, step, dir);
+  }
+});
+
+test('a dodge past a heavy blow is a sidestep or a backstep, each with its own advice', () => {
+  for (const [dir, step, advice] of [
+    ['left', 'side', 'Sidestepped. Hit its side now.'],
+    ['right', 'side', 'Sidestepped. Hit its side now.'],
+    ['back', 'back', 'Dodged back. A sidestep keeps you close enough to hit.'],
+    ['none', 'back', 'Dodged back. A sidestep keeps you close enough to hit.'],
+  ]) {
+    const d = duel('axeman', 'overhead');
+    d.until(0.2);
+    d.press('dodge', { dir: STICK[dir] }).run(0.6);
+    const j = d.judged()[0];
+    assert.equal(j.verdict, 'dodged', dir);
+    assert.equal(j.step, step, dir);
+    assert.equal(j.advice, advice, dir);
+    assert.equal(C.headline(j), step === 'side' ? 'Sidestepped' : 'Dodged');
+    assert.equal(d.log.some((v) => v.type === 'flank'), step === 'side', `${dir}: flank window`);
+  }
+});
+
+test('after a sidestep the enemy\'s side is open for 1 s: the next fast or strong hit does 1.5 times and staggers it', () => {
+  const inTime = duel('axeman', 'overhead');
+  inTime.until(0.2);
+  inTime.press('dodge', { dir: STICK.left }).run(0.5);
+  inTime.press('fast').run(0.3);
+  assert.equal(inTime.e.health, 90 - 10 * C.FLANK.damage);
+  assert.equal(inTime.e.state, 'stagger');
+  assert.equal(inTime.log.filter((v) => v.type === 'punish').length, 1);
+  inTime.run(0.5).press('fast').run(0.3);
+  assert.equal(inTime.e.health, 90 - 15 - 10, 'only the first hit gets the bonus');
+
+  const tooLate = duel('axeman', 'overhead');
+  tooLate.until(0.2);
+  tooLate.press('dodge', { dir: STICK.left }).run(1.2);
+  tooLate.press('fast').run(0.3);
+  assert.equal(tooLate.e.health, 90 - 10);
+  assert.notEqual(tooLate.e.state, 'stagger');
+  assert.ok(!tooLate.log.some((v) => v.type === 'punish'));
+
+  const backstep = duel('axeman', 'overhead');
+  backstep.until(0.2);
+  backstep.press('dodge', { dir: STICK.back }).run(0.5);
+  backstep.press('fast').run(0.4);
+  assert.ok(!backstep.log.some((v) => v.type === 'punish'), 'a backstep opens nothing');
+});
+
+test('sidesteps and backsteps are counted in the stats', () => {
+  const D = require('../js/drills.js');
+  const stats = D.emptyStats();
+  D.recordJudged(stats, { kind: 'heavy', verdict: 'dodged', step: 'side', answer: 'dodge', offsetMs: -100 });
+  D.recordJudged(stats, { kind: 'heavy', verdict: 'dodged', step: 'side', answer: 'dodge', offsetMs: -100 });
+  D.recordJudged(stats, { kind: 'heavy', verdict: 'dodged', step: 'back', answer: 'dodge', offsetMs: -100 });
+  assert.deepEqual(stats.steps, { side: 2, back: 1 });
+  assert.deepEqual(D.cleanStats(JSON.parse(JSON.stringify(stats))).steps, { side: 2, back: 1 });
+});
+
 test('one action is buffered for 200 ms', () => {
   const d = duel('bandit', 'slash', { lead: 9 });
   d.press('fast').run(0.3);
@@ -542,12 +637,35 @@ test('a crossbow bolt does 6 damage and knocks a leap out of the air', () => {
   assert.equal(d.e.state, 'stagger');
 });
 
-test('bombs hurt everything within 3 m and run out after 3', () => {
-  const d = duel('bandit', 'slash', { lead: 60 });
-  for (let i = 0; i < 4; i++) d.press('quickItem', { item: 'bomb', aim: false }).run(1.5);
-  assert.equal(d.log.filter((v) => v.type === 'boom').length, 3);
-  assert.equal(d.e.health, 70 - 54);
-  assert.ok(d.log.some((v) => v.type === 'note' && /No bombs/.test(v.text)));
+test('bombs: Samum stuns and Northern Wind freezes everything within 3 m for 2 s; two of each', () => {
+  assert.equal(C.BOMBS_EACH, 2);
+  for (const [item, name] of [['samum', 'Samum'], ['northern', 'Northern Wind']]) {
+    assert.deepEqual([C.BOMB[item].radius, C.BOMB[item].hold], [3, 2]);
+    const d = duel('bandit', 'slash', { lead: 60 });
+    d.press('quickItem', { item, aim: false }).run(0.9);
+    assert.equal(d.e.state, 'stun', `${item} holds the bandit`);
+    assert.equal(d.e.frozenUntil > d.c.t, item === 'northern', `${item}: frozen or not`);
+    d.run(2);
+    assert.notEqual(d.e.state, 'stun', `${item} lets go after 2 s`);
+    for (let i = 0; i < 2; i++) d.press('quickItem', { item, aim: false }).run(1.5);
+    assert.equal(d.log.filter((v) => v.type === 'boom').length, 2);
+    assert.equal(d.e.health, 70 - 2 * C.BOMB[item].damage);
+    assert.ok(d.log.some((v) => v.type === 'note' && v.text.includes('No ' + name + ' left')));
+    assert.equal(d.p.bombs[item], 0);
+    assert.equal(d.p.bombs[item === 'samum' ? 'northern' : 'samum'], 2, 'the other kind is untouched');
+  }
+});
+
+test('time crawls while the wheel is open, or stops when the setting says Paused', () => {
+  const tune = { counterWindow: 0.4, bindings: B.defaultBindings(), wheelTime: 'slowed' };
+  const c = C.createCombat({ foes: ['bandit'], rng: C.makeRng(1), tune });
+  assert.equal(c.timeScale(), 1);
+  c.handle({ type: 'wheelOpen', t: 0, pressT: 0, dir: none });
+  assert.equal(c.timeScale(), C.WHEEL_SLOW);
+  tune.wheelTime = 'paused';
+  assert.equal(c.timeScale(), 0);
+  c.handle({ type: 'wheelClose', t: 0, pressT: 0, dir: none });
+  assert.equal(c.timeScale(), 1);
 });
 
 test('potions: 40 health over 5 s, three a fight; one stamina potion', () => {
@@ -598,7 +716,7 @@ function brawl(level, seed, seconds) {
       const r = hands();
       if (r < 0.8) c.handle({ type: types[Math.floor(hands() * types.length)], t: 0, pressT: 0, dir: stick });
       else if (r < 0.9) c.handle({ type: 'signCast', sign: B.SIGNS[Math.floor(hands() * 5)].id, alt: hands() < 0.3, t: 0, pressT: 0, dir: stick });
-      else c.handle({ type: 'quickItem', item: hands() < 0.5 ? 'bomb' : 'crossbow', aim: false, t: 0, pressT: 0, dir: stick });
+      else c.handle({ type: 'quickItem', item: ['samum', 'northern', 'crossbow'][Math.floor(hands() * 3)], aim: false, t: 0, pressT: 0, dir: stick });
     }
     c.setMove(stick, 0);
     c.step();
@@ -735,6 +853,9 @@ test('reactions: 20 attacks of the chosen kinds, faster after clean answers, slo
   assert.equal(bad.scale, 1.15);
 });
 
+// The camera behind the player looking at the enemy, as the lock-on camera keeps it, so "left" on the stick is sideways.
+const cameraOn = (c) => (c.enemies[0] ? Math.atan2(c.enemies[0].x - c.player.x, c.enemies[0].z - c.player.z) : 0);
+
 // A Reactions session to the end. `player` is 'perfect' (the right answer 0.12 s before each impact),
 // 'blocker' (holds guard all along) or 'idle' (never presses anything).
 function reactions(kinds, seed, player) {
@@ -777,9 +898,90 @@ test('reactions mix the chosen kinds evenly, never three alike running, and ever
       }
     }
   }
+  // Sidestep and strike: a perfect player dodges sideways past each heavy swing, then hits the open side.
+  for (const kinds of [['flank'], ['parry', 'flank']]) {
+    for (const seed of [1, 2, 3]) {
+      const tune = { counterWindow: 0.4, bindings: B.defaultBindings() };
+      const r = C.createReactions({ kinds, rng: C.makeRng(seed), tune });
+      const c = r.combat;
+      let strikeAt = Infinity;
+      for (let i = 0; i < 400 * 120 && !r.done; i++) {
+        const e = c.enemies[0];
+        if (e && e.swing && e.swing.state === 'wind' && !e.swing.seen && c.timeToImpact(e.swing) < 0.12) {
+          e.swing.seen = true;
+          if (e.swing.kind === 'parry') {
+            c.handle({ type: 'guardDown', t: 0, pressT: 0, dir: none });
+            c.handle({ type: 'guardUp', t: 0, pressT: 0, dir: none });
+          } else c.handle({ type: 'dodge', t: 0, pressT: 0, dir: STICK.left });
+        }
+        if (c.t >= strikeAt) {
+          strikeAt = Infinity;
+          c.handle({ type: 'fast', t: 0, pressT: 0, dir: none });
+        }
+        c.setMove(none, cameraOn(c));
+        c.step();
+        const ev = c.drain();
+        if (ev.some((v) => v.type === 'flank')) strikeAt = c.t + 0.3;
+        r.react(ev);
+      }
+      const at = `${kinds.join('+')} seed ${seed}`;
+      assert.equal(r.done, true, at);
+      assert.deepEqual(r.list.filter((j) => !['counter', 'punished'].includes(j.verdict)).map((j) => `${j.kind} ${j.verdict}`), [], at);
+      assert.ok(r.list.some((j) => j.kind === 'flank'), at);
+      assert.equal(r.results().share, 1, at);
+    }
+  }
+  // Sidestepping without the strike, or dodging back, is not the clean answer.
+  for (const [dir, strike, verdict] of [['left', false, 'sidestepped'], ['back', true, 'backstepped'], ['roll', true, 'rolledaway']]) {
+    const tune = { counterWindow: 0.4, bindings: B.defaultBindings() };
+    const r = C.createReactions({ kinds: ['flank'], rng: C.makeRng(4), tune, count: 3 });
+    const c = r.combat;
+    let strikeAt = Infinity;
+    for (let i = 0; i < 200 * 120 && !r.done; i++) {
+      const e = c.enemies[0];
+      if (e && e.swing && e.swing.state === 'wind' && !e.swing.seen && c.timeToImpact(e.swing) < 0.12) {
+        e.swing.seen = true;
+        if (dir === 'roll') c.handle({ type: 'roll', t: 0, pressT: 0, dir: STICK.left });
+        else c.handle({ type: 'dodge', t: 0, pressT: 0, dir: STICK[dir] });
+        if (strike) strikeAt = c.t + 0.5;
+      }
+      if (c.t >= strikeAt) {
+        strikeAt = Infinity;
+        c.handle({ type: 'fast', t: 0, pressT: 0, dir: none });
+      }
+      c.setMove(none, cameraOn(c));
+      c.step();
+      r.react(c.drain());
+    }
+    assert.deepEqual(r.list.map((j) => j.verdict), [verdict, verdict, verdict], dir);
+    assert.equal(r.results().good, 0);
+    if (dir === 'roll') assert.equal(r.list[0].advice, 'A roll takes you out of reach. Sidestep with B, then hit its side.');
+    if (dir === 'back') assert.equal(r.list[0].advice, 'Dodged back. Sidestep, then hit its side.');
+  }
   const one = reactions(['parry'], 3, 'perfect');
   assert.equal(one.list.length, 20);
   assert.ok(one.list.every((j) => j.kind === 'parry' && j.verdict === 'counter'));
+});
+
+test('heavy swings in Reactions: one setting, Off, Dodge or Sidestep and strike, never both answers at once', () => {
+  assert.deepEqual(E.HEAVY.map((h) => h.name), ['Off', 'Dodge', 'Sidestep and strike']);
+  let kinds = ['parry', 'heavy', 'wide'];
+  assert.equal(E.heavyMode(kinds), 'heavy');
+  kinds = E.nextHeavy(kinds);
+  assert.deepEqual(kinds, ['parry', 'wide', 'flank']);
+  assert.equal(E.heavyMode(kinds), 'flank');
+  kinds = E.nextHeavy(kinds);
+  assert.deepEqual(kinds, ['parry', 'wide']);
+  assert.equal(E.heavyMode(kinds), 'off');
+  kinds = E.nextHeavy(kinds);
+  assert.deepEqual(kinds, ['parry', 'heavy', 'wide']);
+  // With nothing else on, Off is skipped: something has to swing.
+  assert.deepEqual(E.nextHeavy(['flank']), ['heavy']);
+  // Old or odd lists are made valid: unknown ids dropped, both heavy answers become the sidestep one, never empty.
+  assert.deepEqual(E.cleanKinds(['parry', 'heavy', 'wide', 'flank']), ['parry', 'wide', 'flank']);
+  assert.deepEqual(E.cleanKinds(['heavy', 'lunge']), ['heavy']);
+  assert.deepEqual(E.cleanKinds([]), ['parry', 'heavy', 'wide']);
+  assert.deepEqual(E.cleanKinds(undefined), ['parry', 'heavy', 'wide']);
 });
 
 test('advice uses remapped buttons', () => {

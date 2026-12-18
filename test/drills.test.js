@@ -78,6 +78,19 @@ test('a wrong press says what was pressed and what was wanted', () => {
   assert.equal(say({ key: 'igni-alt' }, { key: 'aard' }), 'That was RT, Aard. For Igni, hold LB, pick it, then hold RT.');
 });
 
+test('quick mode call-outs: the sign button on its own is not the chord, even for the sign it casts', () => {
+  const settings = Object.assign(B.defaultSettings(), { castMode: 'quick' });
+  const stats = D.emptyStats();
+  const drill = D.createDrill({ set: 'signs', settings, stats, rng: () => 0, now: 0 });
+  const key = drill.step.key;
+  const sign = D.KEYS[key].sign;
+  const zero = { x: 0, y: 0, mag: 0 };
+  assert.equal(drill.handle({ type: 'signCast', sign, alt: !!D.KEYS[key].alt, lone: true, t: 10, pressT: 10, dir: zero }, 10), 'wrong');
+  assert.equal(drill.message, D.loneMessage(key, settings));
+  assert.match(drill.message, /^That was RT on its own, which casts the sign picked on the wheel\. /);
+  assert.equal(drill.handle({ type: 'signCast', sign, alt: !!D.KEYS[key].alt, t: 20, pressT: 20, dir: zero }, 20), 'right');
+});
+
 test('a wrong press keeps the prompt up, shows the hint and counts once', () => {
   const { drill, stats } = setup('core');
   const key = drill.step.key;
@@ -218,6 +231,10 @@ test('the suggested next step follows the stats', () => {
   for (let i = 0; i < 8; i++) s.offsets.push(-600);
   assert.match(next().text, /200 ms too early/);
   s.offsets.length = 0;
+  assert.deepEqual(next(), { text: 'Casting signs in a fight is next. Try Flicks in Signs.', go: 'signs' });
+  s.signs.yrden = { n: 5, recent: [1, 0, 0, 1, 0], select: [], cast: [], streak: 0, wrong: { quen: 3 } };
+  assert.deepEqual(next(), { text: 'You often miss Yrden. Do a round of Flicks in Signs.', go: 'signs' });
+  s.signs.yrden.recent = [1, 1, 1, 1, 0];
   s.cueRuns.full = 90;
   assert.match(next().text, /Subtle/);
   settings.cues = 'none';

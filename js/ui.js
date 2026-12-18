@@ -2,7 +2,7 @@
 // Reads state from `app` (see main.js) and asks it to do things. Holds no game rules.
 (function () {
   'use strict';
-  const B = WT.bindings, D = WT.drills, E = WT.enemies, C = WT.combat, P = WT.padview;
+  const B = WT.bindings, D = WT.drills, E = WT.enemies, C = WT.combat, P = WT.padview, S = WT.signs;
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const secs = (ms) => (ms === null || ms === undefined ? '' : (ms / 1000).toFixed(2) + ' s');
@@ -40,6 +40,7 @@
       else if (prop === 'text') el.textContent = value;
       else if (prop === 'hidden') el.hidden = value;
       else if (prop === 'class') el.className = value;
+      else if (prop.startsWith('attr-')) el.setAttribute(prop.slice(5), value);
       else el.style.setProperty(prop, value);
     }
 
@@ -47,12 +48,33 @@
     function tokens(list) {
       return list.map((t) => {
         if (t.word) return `<span class="word-small">${t.word}</span>`;
-        if (t.sign) return P.stickGlyph('left', B.SIGNS.findIndex((s) => s.id === t.sign) * 72);
+        if (t.sign) return P.stickGlyph('left', B.slotAngle(t.sign));
         if (t.stick) return P.stickGlyph(t.stick, t.dir);
         const how = t.how === 'hold' ? 'Hold' : t.how === 'tap' ? 'Tap' : '';
         return `<span class="press">${how ? `<span class="word-small">${how}</span>` : ''}${key(t.action)}</span>`;
       }).join('');
     }
+
+    // Progress: how each sign goes in sign practice.
+    function signTable() {
+      const rows = S.summary(app.stats);
+      if (!rows.length) return '<h2>Sign practice</h2><p>Nothing yet. Try Flicks in Signs.</p>';
+      return `<h2>Sign practice</h2><table><tbody><tr><th></th><td>Right</td><td>Pick</td><td>Cast</td></tr>${rows.map((r) => `<tr><th scope="row">${B.SIGN_BY_ID[r.id].name}</th><td>${r.right === null ? '' : pct(r.right)}</td><td>${r.selectMs === null ? '' : secs(r.selectMs)}</td><td>${r.castMs === null ? '' : secs(r.castMs)}</td></tr>`).join('')}</tbody></table>
+        ${rows.filter((r) => r.wrong).length ? `<ul class="rows">${rows.filter((r) => r.wrong).map((r) => `<li><span>${B.SIGN_BY_ID[r.id].name}: often ${B.SIGN_BY_ID[r.wrong] ? B.SIGN_BY_ID[r.wrong].name : r.wrong === 'empty' ? 'the empty slot' : B.ITEM_BY_ID[r.wrong].name} instead</span><span>${plural(r.wrongN, 'time')}</span></li>`).join('')}</ul>` : ''}`;
+    }
+
+    // Reactions: heavy swings are Off, Dodge, or Sidestep and strike, chosen in one row.
+    function heavyRow() {
+      const mode = E.heavyMode(app.kinds);
+      const about = { off: 'None this time', heavy: fill(E.KINDS.find((k) => k.id === 'heavy').about), flank: 'Dodge sideways past it, then hit its side' }[mode];
+      return `<button type="button" data-nav data-act="kind:heavy" data-foes="axeman"><b>Heavy swings</b><span>${about}</span><em>${E.HEAVY.find((h) => h.id === mode).name}</em></button>`;
+    }
+
+    const STAGES = {
+      flicks: { name: 'Flicks', about: 'A sign\'s name appears. Cast it, fast.' },
+      read: { name: 'Read the fight', about: 'No name this time. See the enemy, choose the sign.' },
+      pressure: { name: 'Under pressure', about: 'The same, while another enemy keeps attacking you.' },
+    };
 
     // What to say about hits taken in a sparring fight, fitted to what caused most of them and how many enemies there were.
     function hitAdvice(r) {
@@ -65,25 +87,78 @@
 
     // ---- The sign and item wheel ---------------------------------------------------------------------
 
-    function wheelSvg() {
-      const at = (deg, r) => [200 + Math.sin((deg * Math.PI) / 180) * r, 200 - Math.cos((deg * Math.PI) / 180) * r].map((n) => n.toFixed(1)).join(' ');
-      const slices = B.SIGNS.map((s, i) => {
-        const a = i * 72 - 35, b = i * 72 + 35;
-        const [x, y] = at(i * 72, 143).split(' ').map(Number);
-        return `<g data-sign="${s.id}"><path d="M${at(a, 194)}A194 194 0 0 1 ${at(b, 194)}L${at(b, 94)}A94 94 0 0 0 ${at(a, 94)}Z"/>
-          <svg x="${x - 24}" y="${y - 34}" width="48" height="48">${P.signIcon(s.id)}</svg><text x="${x}" y="${y + 34}" text-anchor="middle">${s.name}</text></g>`;
+    // The game's own colour for each sign's glyph.
+    const TINT = { igni: '#ec6f82', quen: '#cfdc5e', axii: '#72d184', aard: '#a6e6ef', yrden: '#b893f2' };
+    const WHEEL_SAYS = {
+      empty: 'Nothing in this slot.',
+      aard: 'Knocks enemies back and breaks a raised shield.', yrden: 'A circle that slows enemies and makes wraiths solid.',
+      igni: 'A burst of fire. Drowners panic in the flames.', quen: 'A shield that takes the next blow.', axii: 'Stuns one enemy for a while.',
+    };
+
+    // The quick access wheel as the game draws it: eight round slots on a ring around a thin decagon.
+    // `game` places it like the game does, over the dimmed yard; otherwise it sits on a dark panel.
+    function wheelSvg(game) {
+      const C0 = 200, R = 158, DISC = 34, POLY = 103;
+      const at = (deg, r) => [C0 + Math.sin((deg * Math.PI) / 180) * r, C0 - Math.cos((deg * Math.PI) / 180) * r];
+      const poly = Array.from({ length: 10 }, (_, i) => at(i * 36 + 18, POLY).map((n) => n.toFixed(1)).join(' ')).join(' ');
+      const slots = B.WHEEL.map((w, i) => {
+        const [x, y] = at(i * 45, R);
+        const pos = `transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"`;
+        const ring = `<circle class="halo" r="${DISC + 8}"/><circle class="halo2" r="${DISC + 3.5}"/><circle class="disc" r="${DISC}"/>`;
+        if (w.kind === 'sign') {
+          const name = B.SIGN_BY_ID[w.id].name;
+          // The target ring (Flicks: where to go) is a breathing dashed ring in the sign's own colour, outside the slot,
+          // so it never looks like the cream double ring of the slot you are on.
+          return `<g class="slot" data-slot="${i}" ${pos} style="--tint:${TINT[w.id]}"><circle class="target" r="${DISC + 15}"/><g class="grow">${ring}<svg x="-14" y="-24" width="28" height="28">${P.signIcon(w.id)}</svg><text class="caps" y="17">${name.toUpperCase()}</text></g></g>`;
+        }
+        if (w.kind === 'empty') return `<g class="slot empty" data-slot="${i}" ${pos}><g class="grow">${ring}</g></g>`;
+        const below = y > C0 + 10;
+        const label = `<text class="name" y="${below ? DISC + 28 : -DISC - 14}">${w.kind === 'bomb' ? '' : B.ITEM_BY_ID[w.id].name}</text>`;
+        return `<g class="slot item" data-slot="${i}" ${pos}><g class="grow">${ring}<svg class="icon" x="-17" y="-19" width="34" height="34">${P.itemIcon(w.kind === 'bomb' ? B.BOMBS[0] : w.id)}</svg>
+          <g class="count" transform="translate(${DISC - 6} ${DISC - 6})"><circle r="11"/><text y="5">${w.kind === 'bomb' ? '' : '\u221e'}</text></g></g>${label}</g>`;
       }).join('');
-      const items = B.ITEMS.map((s, i) => `<g data-item="${s.id}"><rect x="${i ? 203 : 125}" y="160" width="72" height="76" rx="8"/>
-          <svg x="${i ? 219 : 141}" y="166" width="40" height="40">${P.itemIcon(s.id)}</svg><text class="small" x="${i ? 239 : 161}" y="227" text-anchor="middle">${s.name}</text></g>`).join('');
-      return `<div class="wheel" hidden><svg viewBox="0 0 400 400" aria-hidden="true">${slices}${items}</svg>
-        <p>Left stick picks a sign, right stick an item. Let go of ${key('wheel')} to choose.</p></div>`;
+      return `<div class="wheel${game ? ' game' : ''}" hidden><svg viewBox="0 0 400 420" aria-hidden="true">
+          <polygon class="poly" points="${poly}"/><path class="chevron" d="M-12 6L0-6L12 6"/>
+          <text class="mid" x="200" y="198"></text><text class="pick" x="200" y="222"></text>${slots}</svg>
+        <p class="says"></p>
+        <p class="prompts"><span>${key('select')} Select</span><span>${key('back')} Return</span><span>${P.stickGlyph('left', 315)} Highlight</span><span>${P.glyph(14)}${P.glyph(15)} Change item</span></p>
+        <p class="letgo">Let go of ${key('wheel')} to choose</p></div>`;
     }
-    function updateWheel(el, pad) {
+
+    // opts: { counts: bombs left by kind, target: a sign or item to pulse }
+    function updateWheel(el, pad, opts) {
       const open = !!pad && pad.wheel.open;
       put(el, 'hidden', !open);
+      put(document.getElementById('scene'), 'class', open && el.classList.contains('game') ? 'dim' : '');
+      if (el.parentElement) el.parentElement.classList.toggle('wheel-on', open);
       if (!open) return;
-      for (const g of el.querySelectorAll('[data-sign]')) g.classList.toggle('on', g.dataset.sign === pad.wheel.sign);
-      for (const g of el.querySelectorAll('[data-item]')) g.classList.toggle('on', g.dataset.item === pad.wheel.item);
+      const w = pad.wheel, entry = B.WHEEL[w.slot];
+      const id = entry.kind === 'bomb' ? w.bomb : entry.id;
+      const counts = (opts && opts.counts) || null;
+      const target = opts && opts.target ? B.slotOf(opts.target) : -1;
+      for (const g of el.querySelectorAll('[data-slot]')) {
+        const i = +g.dataset.slot;
+        if (g.classList.contains('on') !== (i === w.slot)) {
+          g.classList.toggle('on', i === w.slot);
+          g.firstElementChild.setAttribute('transform', i === w.slot ? 'scale(1.15)' : ''); // the chosen slot is drawn larger
+        }
+        g.classList.toggle('pulse', i === target);
+      }
+      const bomb = el.querySelector('.slot.item[data-slot="' + B.slotOf('samum') + '"]');
+      if (bomb && bomb.dataset.kind !== w.bomb) {
+        bomb.dataset.kind = w.bomb;
+        bomb.querySelector('.icon').innerHTML = P.itemIcon(w.bomb);
+        bomb.querySelector('.name').textContent = B.ITEM_BY_ID[w.bomb].name;
+      }
+      if (bomb) bomb.querySelector('.count text').textContent = counts ? counts[w.bomb] : '';
+      bomb && bomb.querySelector('.count').classList.toggle('none', !counts);
+      const name = entry.kind === 'empty' ? 'Empty' : entry.kind === 'sign' ? B.SIGN_BY_ID[id].name : B.ITEM_BY_ID[id].name;
+      put(el.querySelector('.mid'), 'text', name);
+      put(el.querySelector('.pick'), 'text', entry.kind === 'bomb' ? `< ${B.BOMBS.indexOf(w.bomb) + 1}/${B.BOMBS.length} >` : '');
+      put(el.querySelector('.says'), 'text', entry.kind === 'sign' || entry.kind === 'empty' ? WHEEL_SAYS[id] : B.ITEM_BY_ID[id].does);
+      // The notch on the decagon points at the chosen slot.
+      const a = w.slot * 45, rad = (a * Math.PI) / 180;
+      put(el.querySelector('.chevron'), 'attr-transform', `translate(${(200 + Math.sin(rad) * 112).toFixed(1)} ${(200 - Math.cos(rad) * 112).toFixed(1)}) rotate(${a})`);
     }
 
     // ---- Timing bar: where the press fell against the window that would have worked --------------------
@@ -197,7 +272,7 @@
           return `<div class="column home"><h1>Training Yard</h1>
             <button type="button" class="next" data-nav data-default data-act="suggested">${esc(n.text)}</button>
             <nav class="list">${item('go:check', 'Button check', 'What every button does')}${item('go:callouts', 'Call-outs', 'An action appears, you press it')}
-            ${item('go:reactions', 'Reactions', 'Answer one swing at a time')}${item('go:sparring', 'Sparring', 'Full fights, eight levels')}
+            ${item('go:reactions', 'Reactions', 'Answer one swing at a time')}${item('go:signs', 'Signs', 'Pick the right sign, fast')}${item('go:sparring', 'Sparring', 'Full fights, eight levels')}
             ${item('go:progress', 'Progress', 'Your numbers so far')}${item('go:settings', 'Settings', 'Signs, cues, speed, buttons')}</nav>
             <footer class="keys"><span>${key('select')} Select</span><span class="soundnote"></span></footer></div>`;
         },
@@ -297,7 +372,7 @@
       reactions: {
         theme: 'snow', yard: true, up: 'home',
         html: () => `<div class="column"><h1>Reactions</h1><p class="lead">Twenty attacks. Watch the body, then answer.</p>
-          <nav class="list">${E.KINDS.map((k) => `<button type="button" data-nav data-act="kind:${k.id}" data-foes="${{ parry: 'bandit', heavy: 'axeman', wide: 'fiend' }[k.id]}" role="checkbox" aria-checked="${app.kinds.includes(k.id)}"><b>${k.name}</b><span>${fill(k.about)}</span><i class="tickbox"></i></button>`).join('')}
+          <nav class="list">${E.KINDS.filter((k) => k.id !== 'flank').map((k) => (k.id === 'heavy' ? heavyRow() : `<button type="button" data-nav data-act="kind:${k.id}" data-foes="${{ parry: 'bandit', wide: 'fiend' }[k.id]}" role="checkbox" aria-checked="${app.kinds.includes(k.id)}"><b>${k.name}</b><span>${fill(k.about)}</span><i class="tickbox"></i></button>`)).join('')}
             <button type="button" data-nav data-act="cycle:cues" data-adjust="cues"><b>Attack cues</b><span>${CUE_TEXT[app.settings.cues]}</span><em>${CUES[app.settings.cues]}</em></button>
             ${item('react', 'Start', '', 'data-default class="go" data-foes="bandit,axeman,drowner"')}</nav>${footer()}</div>`,
         focus(el) { if (el.dataset.foes) app.preview(el.dataset.foes.split(',')); },
@@ -309,14 +384,75 @@
           const lower = { full: 'subtle', subtle: 'none' }[app.settings.cues];
           const step = r.share >= 0.8 && lower;
           const bad = {};
-          for (const j of r.list) if (['early', 'late', 'wrong', 'hit'].includes(j.verdict)) bad[j.verdict] = (bad[j.verdict] || 0) + 1;
+          for (const j of r.list) if (['early', 'late', 'wrong', 'hit', 'sidestepped', 'backstepped', 'rolledaway'].includes(j.verdict)) bad[j.verdict] = (bad[j.verdict] || 0) + 1;
           const worst = Object.keys(bad).sort((a, b) => bad[b] - bad[a])[0];
-          const say = { early: 'You mostly answered too early. Wait for the weapon to come forward.', late: 'You mostly answered too late. Move as the weapon starts forward.', wrong: 'You mostly used the wrong answer. Look at the weapon first: axes and claws of big beasts can\'t be parried.', hit: 'Most hits got no answer at all. Keep a finger resting on ' + B.nameOf(app.settings.bindings, 'guard') + '.' }[worst];
+          const say = { early: 'You mostly answered too early. Wait for the weapon to come forward.', late: 'You mostly answered too late. Move as the weapon starts forward.', wrong: 'You mostly used the wrong answer. Look at the weapon first: axes and claws of big beasts can\'t be parried.', hit: 'Most hits got no answer at all. Keep a finger resting on ' + B.nameOf(app.settings.bindings, 'guard') + '.' , sidestepped: 'You sidestepped well but did not strike. Hit its side with ' + B.nameOf(app.settings.bindings, 'fast') + ' within a second.', backstepped: 'You dodged back. Push the stick sideways as you press ' + B.nameOf(app.settings.bindings, 'dodge') + ', then hit its side.', rolledaway: 'You rolled away. Sidestep with ' + B.nameOf(app.settings.bindings, 'dodge') + ' instead, so you stay close enough to hit.' }[worst];
           return `<div class="column"><h1>${r.good} of ${r.total} answered</h1>
             <ul class="rows">${Object.keys(r.byKind).map((k) => `<li><span>${E.KINDS.find((x) => x.id === k).name}</span><span>${r.byKind[k].good} of ${r.byKind[k].n}</span></li>`).join('')}<li><span>Fastest wind-up reached</span><span>${pct(r.fastest)} of normal length</span></li></ul>
             ${r.offsets.length ? `<h2>Your counters</h2>${dotsHtml(r.offsets)}` : ''}
             <p class="lead">${step ? `That is enough to try ${CUES[lower].toLowerCase()} cues. ${CUE_TEXT[lower]}` : say || 'Clean work.'}</p>
             <nav class="list tight">${step ? item('cuesDown:' + lower, `Go again with ${lower === 'none' ? 'no' : 'subtle'} cues`, '', 'data-default') : ''}${item('react', 'Go again', '', step ? '' : 'data-default')}${item('go:reactions', 'Change the mix')}${item('go:home', 'Home')}</nav>${footer()}</div>`;
+        },
+      },
+
+      signs: {
+        theme: 'snow', yard: true, up: 'home',
+        html: (d) => {
+          const runs = app.stats.signRuns || {};
+          const last = (id) => (runs[id] ? ` Last time ${pct(runs[id].accuracy)}.` : '');
+          return `<div class="column"><h1>Signs</h1><p class="lead">Casting the right sign in a fight. ${S.SET_LENGTH} in a set, in your casting mode (${app.settings.castMode === 'quick' ? 'Quick' : 'Wheel'}).</p>
+            <nav class="list">${Object.keys(STAGES).map((id, i) => item('signs:' + id, STAGES[id].name, STAGES[id].about + last(id), (d && d.stage ? d.stage === id : i === 0) ? 'data-default' : '')).join('')}</nav>${footer()}</div>`;
+        },
+      },
+
+      flicks: {
+        theme: 'ink', yard: true, clear: true,
+        html: () => `<div class="hud flicks"><div class="where"><b></b><span>${key('pause')} Pause</span></div>
+          <div class="flick"><p class="call" aria-live="polite"></p><div class="hints"></div></div>
+          <p class="flick-say"></p><div class="ticks"></div>${wheelSvg(true)}<div class="padspot small"></div></div>`,
+        ready() {
+          $('.ticks').innerHTML = '<i></i>'.repeat(S.SET_LENGTH);
+          parts = { where: $('.where b'), call: $('.flick .call'), hints: $('.flick .hints'), say: $('.flick-say'), wheel: $('.wheel'), ticks: [...screenEl.querySelectorAll('.ticks i')], marks: 0 };
+          addSmallPad();
+        },
+        frame() {
+          const s = app.session, f = s && s.flicks;
+          if (parts.pad) parts.pad.update(app.pad);
+          updateWheel(parts.wheel, app.pad, { target: f && f.hint && !f.waiting ? f.sign : null });
+          if (!f) {
+            put(parts.call, 'text', 'Ready');
+            put(parts.where, 'text', '');
+            return;
+          }
+          put(parts.where, 'text', Math.min(f.number, f.length) + ' of ' + f.length);
+          put(parts.call, 'text', B.SIGN_BY_ID[f.sign].name);
+          put(parts.call, 'class', 'call' + (f.waiting ? ' answered' : ''));
+          const selected = app.pad ? app.pad.selected.sign : 'aard';
+          put(parts.hints, 'html', f.hint && !f.waiting ? tokens(D.hintFor(f.sign, null, app.settings, selected)) : '');
+          put(parts.say, 'text', f.message);
+          put(parts.say, 'class', 'flick-say ' + f.tone);
+          for (; parts.marks < f.log.length; parts.marks++) parts.ticks[parts.marks].className = f.log[parts.marks].clean ? 'ok' : 'miss';
+        },
+      },
+
+      signsResults: {
+        theme: 'ink', up: 'signs',
+        html: (r) => {
+          const picks = r.stage === 'flicks' && app.settings.castMode !== 'quick';
+          const order = Object.keys(STAGES);
+          const next = order[order.indexOf(r.stage) + 1];
+          const what = (id) => (B.SIGN_BY_ID[id] ? B.SIGN_BY_ID[id].name : id === 'empty' ? 'The empty slot' : B.ITEM_BY_ID[id].name);
+          const rows = r.signs.map((x) => `<li><span>${B.SIGN_BY_ID[x.id].name}</span><span>${x.clean} of ${x.n}</span><span>${picks && x.selectMs !== null ? secs(x.selectMs) : ''}</span><span>${x.castMs === null ? '' : secs(x.castMs)}</span></li>`).join('');
+          const wrong = r.wrong.slice(0, 3).map((w) => `<li><span>${w.got ? what(w.got) : ''} for ${B.SIGN_BY_ID[w.want].name}</span><span>${w.n ? plural(w.n, 'time') : ''}</span></li>`).join('');
+          return `<div class="results"><h1>${STAGES[r.stage].name}: ${pct(r.accuracy)}</h1>
+            <dl class="facts"><div><dt>Right first time</dt><dd>${r.clean !== undefined ? r.clean : r.right} of ${r.total}</dd></div>
+            ${picks ? `<div><dt>Usual time to pick</dt><dd>${r.selectMs === null ? 'none yet' : secs(r.selectMs)}</dd></div>` : ''}
+            <div><dt>Usual time to cast</dt><dd>${r.castMs === null ? 'none yet' : secs(r.castMs)}</dd></div>
+            ${r.late !== undefined ? `<div><dt>Too late</dt><dd>${r.late}</dd></div>` : ''}
+            ${r.guardGood !== undefined ? `<div><dt>Blows answered meanwhile</dt><dd>${r.guardGood} of ${r.guardGood + r.guardBad}</dd></div>` : ''}</dl>
+            <div class="halves"><div><h2>By sign</h2><ul class="rows signrows"><li class="head"><span></span><span>Right</span><span>${picks ? 'Pick' : ''}</span><span>Cast</span></li>${rows}</ul></div>
+            <div><h2>Wrong picks</h2>${wrong ? `<ul class="rows">${wrong}</ul>` : '<p>None. Every sign you cast was the one asked for.</p>'}</div></div>
+            <nav class="bar">${item('signs:' + r.stage, 'Go again', '', 'data-default')}${next ? item('signs:' + next, 'Next: ' + STAGES[next].name) : ''}${item('go:signs', 'All stages')}</nav>${footer()}</div>`;
         },
       },
 
@@ -342,7 +478,7 @@
           <div class="verdict" hidden><b></b><span></span>${timingHtml}</div>
           <div class="me"><div class="chord" hidden>${B.SIGNS.map((s) => `<span>${key(s.action)} ${s.name}</span>`).join('')}</div>
             <div class="mine"><div class="sign"></div><div class="bars"><span class="gauge">Health</span><div class="meter health"><i></i></div><span class="gauge">Stamina</span><div class="meter stamina"><i></i></div><p class="kit"></p></div></div></div>
-          ${wheelSvg()}<div class="padspot small"></div></div>`,
+          ${wheelSvg(true)}<div class="padspot small"></div></div>`,
         ready() {
           parts = { where: $('.where b'), foe: $('.foe'), foeName: $('.foe span'), foeBar: $('.foe i'), banner: $('.banner'), note: $('.note'), verdict: $('.verdict'), head: $('.verdict b'), advice: $('.verdict > span'), timing: $('.timing'), me: $('.me'), sign: $('.sign'), health: $('.health i'), healthBox: $('.health'), stamina: $('.stamina i'), kit: $('.kit'), chord: $('.chord'), wheel: $('.wheel') };
           addSmallPad();
@@ -382,7 +518,7 @@
           const won = E.LEVELS.filter((l) => s.levels[l.id]);
           return `<div class="progress"><header><h1>Progress</h1></header><div class="cols">
             <div>${keys.length ? table('Combat', fight) + table('Tools', tools) : '<h2>Call-outs</h2><p>No answers yet. Do a set of Call-outs and each button gets a score here.</p>'}</div>
-            <div>${table('Signs', signs)}<h2>Mixed up</h2>${pairs.length ? `<ul class="rows">${pairs.map((p) => `<li><span>${D.KEYS[p.a].name} and ${D.KEYS[p.b].name}</span><span>${plural(p.n, 'time')}</span></li>`).join('')}</ul>` : '<p>No buttons confused lately.</p>'}</div>
+            <div>${table('Signs', signs)}${signTable()}<h2>Mixed up</h2>${pairs.length ? `<ul class="rows">${pairs.map((p) => `<li><span>${D.KEYS[p.a].name} and ${D.KEYS[p.b].name}</span><span>${plural(p.n, 'time')}</span></li>`).join('')}</ul>` : '<p>No buttons confused lately.</p>'}</div>
             <div><h2>Counter timing</h2>${histogram(s.offsets)}<h2>Sparring</h2>${won.length ? `<ul class="rows">${won.map((l) => {
               const v = s.levels[l.id];
               return `<li><span>${l.n}. ${l.name}</span><span>${l.endless ? 'wave ' + (v.bestWave || 1) : v.wins ? `${v.bestTime} s, ${v.bestHealth} health` : 'not won yet'}</span></li>`;
@@ -418,7 +554,8 @@
 
     const onOff = (v) => (v ? 'On' : 'Off');
     const ROWS = [
-      { id: 'castMode', name: 'Sign casting', show: (s) => ({ wheel: 'Wheel', quick: 'Quick' }[s.castMode]), help: (s) => (s.castMode === 'quick' ? 'Hold {sign} and press a button for each sign. In the game this is Options, Gameplay, Quick Sign Casting. We could not check these buttons against an official source, so try them in your game and change any that differ in Remap buttons.' : 'Hold {wheel}, pick a sign, let go, then {sign} casts it. This is the game\'s default. Where each sign sits on the wheel is approximate.') },
+      { id: 'castMode', name: 'Sign casting', show: (s) => ({ wheel: 'Wheel', quick: 'Quick' }[s.castMode]), help: (s) => (s.castMode === 'quick' ? 'Hold {sign} and press a button for each sign. In the game this is Options, Gameplay, Quick Sign Casting. We could not check these buttons against an official source, so try them in your game and change any that differ in Remap buttons.' : 'Hold {wheel}, pick a sign with a stick, let go, then {sign} casts it. This is the game\'s default. The wheel here has the game\'s layout: Igni at the top, Yrden left, Aard right.') },
+      { id: 'wheelTime', name: 'Time while the wheel is open', show: (s) => ({ slowed: 'Slowed', paused: 'Paused' }[s.wheelTime]), help: (s) => (s.wheelTime === 'paused' ? 'Everything stops while the wheel is open, as in the game before patch 4.04.' : 'Time crawls while the wheel is open, as in the game since patch 4.04. Choose Paused if your game stops instead.') },
       { id: 'disengage', name: 'Remastered disengage', show: (s) => onOff(s.disengage), help: 'Turn this on if you play the Remastered version (5.0). Hold {dodge} to drop the lock-on, then press {roll} to run.' },
       { id: 'gameSpeed', name: 'Fight speed', range: true, show: (s) => pct(s.gameSpeed), help: 'Slow fights down while you learn. Go back to 100% before you trust your timing.' },
       { id: 'cues', name: 'Attack cues', show: (s) => CUES[s.cues], help: (s) => CUE_TEXT[s.cues] },
@@ -471,8 +608,8 @@
       if (!s || !s.combat) return;
       const c = s.combat, p = c.player, pad = app.pad;
       if (parts.pad) parts.pad.update(pad);
-      updateWheel(parts.wheel, pad);
-      put(parts.where, 'text', s.reactions ? Math.min(s.reactions.count, s.reactions.list.length + 1) + ' of ' + s.reactions.count : s.level.endless ? 'Wave ' + c.wave : 'Level ' + s.level.n);
+      updateWheel(parts.wheel, pad, { counts: p.bombs });
+      put(parts.where, 'text', s.read ? Math.min(s.read.length, s.read.number) + ' of ' + s.read.length : s.reactions ? Math.min(s.reactions.count, s.reactions.list.length + 1) + ' of ' + s.reactions.count : s.level.endless ? 'Wave ' + c.wave : 'Level ' + s.level.n);
 
       const foe = c.locked() || (s.lastHit && now - s.lastHit.at < 4000 ? c.enemies.find((e) => e.id === s.lastHit.id && e.state !== 'dead') : null);
       put(parts.foe, 'hidden', !foe || !!s.reactions);
@@ -494,20 +631,20 @@
         parts.shown = v;
         const bad = ['early', 'late', 'wrong', 'hit'].includes(v.j.verdict);
         put(parts.verdict, 'class', 'verdict' + (bad ? ' bad' : ''));
-        put(parts.head, 'text', C.headline(v.j));
+        put(parts.head, 'text', v.j.head || C.headline(v.j));
         put(parts.advice, 'text', v.j.advice);
         put(parts.timing, 'hidden', !s.reactions);
-        updateTiming(parts.timing, v.j);
+        if (v.j.windowMs) updateTiming(parts.timing, v.j);
       }
 
       const quick = app.settings.castMode === 'quick';
-      put(parts.sign, 'html', quick ? key('sign') : pad ? P.signIcon(pad.selected.sign) + `<span>${B.SIGN_BY_ID[pad.selected.sign].name}</span>` : '');
+      put(parts.sign, 'html', pad ? P.signIcon(pad.selected.sign) + `<span>${B.SIGN_BY_ID[pad.selected.sign].name}</span>` : '');
       put(parts.chord, 'hidden', !(quick && pad && pad.down[app.settings.bindings.sign]));
       put(parts.health, 'width', Math.round(p.health) + '%');
       put(parts.healthBox, 'class', 'meter health' + (p.health <= 30 ? ' low' : ''));
       put(parts.stamina, 'width', Math.round(p.stamina) + '%');
       const thing = pad ? pad.selected.item : 'crossbow';
-      put(parts.kit, 'html', `<span>${P.swordIcon()} ${{ none: 'Sheathed', steel: 'Steel', silver: 'Silver' }[p.sword]}</span><span>${P.itemIcon(thing)} ${thing === 'bomb' ? plural(p.bombs, 'bomb') : 'Crossbow'}</span><span>${key('item1')} ${p.potions}</span><span>${key('item2')} ${p.brews}</span>`);
+      put(parts.kit, 'html', `<span>${P.swordIcon()} ${{ none: 'Sheathed', steel: 'Steel', silver: 'Silver' }[p.sword]}</span><span>${P.itemIcon(thing)} ${B.ITEM_BY_ID[thing].bomb ? B.ITEM_BY_ID[thing].name + ' ' + p.bombs[thing] : 'Crossbow'}</span><span>${key('item1')} ${p.potions}</span><span>${key('item2')} ${p.brews}</span>`);
     }
 
     // ---- Overlays ---------------------------------------------------------------------------------------
@@ -549,8 +686,14 @@
         case 'castMode': app.chooseCasting(arg); break;
         case 'suggested': app.suggested(); break;
         case 'drill': app.startDrill(arg); break;
-        case 'kind': app.toggleKind(arg); el.setAttribute('aria-checked', app.kinds.includes(arg)); break;
+        case 'kind':
+          app.toggleKind(arg);
+          if (arg === 'heavy') el.outerHTML = heavyRow();
+          for (const b of screenEl.querySelectorAll('[data-act^="kind:"][role="checkbox"]')) b.setAttribute('aria-checked', app.kinds.includes(b.dataset.act.slice(5)));
+          if (arg === 'heavy') focusOn(screenEl.querySelector('[data-act="kind:heavy"]'));
+          break;
         case 'react': app.startReactions(); break;
+        case 'signs': app.startSigns(arg); break;
         case 'cuesDown': app.change('cues', arg); app.startReactions(); break;
         case 'level': app.startLevel(arg); break;
         case 'cycle': adjust(arg, 1, true); break;
@@ -683,6 +826,7 @@
       data = d || null;
       parts = {};
       screenEl.className = 'screen ' + current.theme + (current.yard ? ' yard' : '') + (current.clear ? ' clear' : '') + ' s-' + name;
+      put(document.getElementById('scene'), 'class', ''); // a wheel left open does not keep the yard dark
       screenEl.innerHTML = current.html(data);
       if (current.ready) current.ready(data);
       if (current.yard && !current.clear) app.preview([]);

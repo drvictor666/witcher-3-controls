@@ -29,6 +29,15 @@
   const YRDEN = { radius: 4, time: 10, slow: 0.4, zap: 1.2 };
   const WRONG_SWORD = 0.25, GHOST = 0.2;
   const STEP_REACH = 4;
+  const WHEEL_SLOW = 0.12;
+  // A sidestep past a heavy blow leaves its side open this long; a fast or strong hit there does more and staggers it.
+  const FLANK = { time: 1, damage: 1.5, stagger: 0.9 };
+  // Bombs: Samum blinds and stuns, Northern Wind freezes. hold is how long they stay out, halved for big monsters.
+  const BOMB = {
+    samum: { radius: 3, damage: 8, hold: 2 },
+    northern: { radius: 3, damage: 10, hold: 2 },
+  };
+  const BOMBS_EACH = 2; // of each kind, per fight
   const ATTACK_REACH = 2;
 
   const rad = (d) => (d * Math.PI) / 180;
@@ -63,13 +72,17 @@
     switch (j.verdict) {
       case 'counter': return 'Counter';
       case 'parried': return 'Blocked';
-      case 'dodged': return 'Dodged';
+      case 'dodged': return j.step === 'side' ? 'Sidestepped' : 'Dodged';
       case 'rolled': return 'Rolled';
       case 'spaced': return 'Out of reach';
       case 'early': return 'Early by ' + j.byMs + ' ms';
       case 'late': return 'Late by ' + j.byMs + ' ms';
       case 'wrong': return 'Wrong answer';
       case 'absorbed': return 'Quen took the hit';
+      case 'punished': return 'Punished';
+      case 'sidestepped': return 'Sidestepped, no strike';
+      case 'backstepped': return 'Dodged back';
+      case 'rolledaway': return 'Rolled away';
       default: return 'Hit';
     }
   }
@@ -86,7 +99,10 @@
     else if (did && verdict === 'hit' && !busy) text = `${did[0]} ${timing.before} ms before the hit. ${did[1]} a little ${timing.later ? 'later' : 'sooner'}.`;
     else if (verdict === 'counter') text = 'Strike now.';
     else if (verdict === 'parried') text = 'Press {guard} later, just before the hit, to counter.';
-    else if (verdict === 'dodged') text = kind === 'parry' ? 'Safe. Tapping {guard} instead would open it up.' : 'Strike now.';
+    else if (verdict === 'dodged' && kind === 'parry') text = 'Safe. Tapping {guard} instead would open it up.';
+    else if (verdict === 'dodged' && kind === 'heavy' && timing && timing.step === 'side') text = 'Sidestepped. Hit its side now.';
+    else if (verdict === 'dodged' && kind === 'heavy' && timing && timing.step === 'back') text = 'Dodged back. A sidestep keeps you close enough to hit.';
+    else if (verdict === 'dodged') text = 'Strike now.';
     else if (verdict === 'rolled') text = kind === 'wide' ? 'Strike now.' : 'Safe. A dodge with {dodge} keeps you close enough to strike.';
     else if (verdict === 'spaced') text = 'It swung at nothing.';
     else if (verdict === 'absorbed') text = 'Cast it again when your stamina is back.';
@@ -104,10 +120,10 @@
     const p = {
       x: 0, z: -2.5, h: 0, vx: 0, vz: 0, speed: 0, r: PLAYER_RADIUS,
       health: 100, stamina: 100, act: 'idle', at: 0, dur: 0,
-      dirX: 0, dirZ: 0, moved: 0, walled: false, target: null, hitDone: false, side: 1,
+      dirX: 0, dirZ: 0, moved: 0, walled: false, faceId: null, target: null, hitDone: false, side: 1,
       guard: false, wantGuard: false, sprint: false, sword, lastSword: sword === 'none' ? 'steel' : sword,
       lock: null, cast: null, aimItem: null,
-      quenUntil: -1, heal: 0, potions: 3, brews: 1, bombs: 3,
+      quenUntil: -1, heal: 0, potions: 3, brews: 1, bombs: { samum: BOMBS_EACH, northern: BOMBS_EACH },
       tries: { guard: { at: -99 }, dodge: { at: -99 }, roll: { at: -99 } },
       flair: null, flairAt: -99,
     };
@@ -155,7 +171,7 @@
         h: bearing({ x, z }, p), health: def.health, state: 'idle', at: 0, dur: 0,
         swing: null, plan: null, nextAt: Math.max(lead, c.t) + between(pause[0] * 0.5, pause[1] * 0.6),
         side: rng() < 0.5 ? -1 : 1, turnAt: c.t + between(1.5, 3.5), poise: 0, poiseAt: -9, toughUntil: -1,
-        burnUntil: -1, charmUntil: -1, openUntil: -1, slow: 1, solid: !def.ghost, speed: 0, hurtAt: -9, born: c.t, lag: 0,
+        burnUntil: -1, charmUntil: -1, openUntil: -1, frozenUntil: -1, flankUntil: -1, slow: 1, solid: !def.ghost, speed: 0, hurtAt: -9, born: c.t, lag: 0,
       };
       c.enemies.push(e);
       return e;
@@ -239,6 +255,17 @@
       return -b + Math.sqrt(Math.max(0, b * b - (p.x * p.x + p.z * p.z - max * max)));
     }
 
+    // The nearest enemy winding up or swinging at the player, within max metres.
+    function threat(max) {
+      let best = null, bestD = max;
+      for (const e of c.enemies) {
+        if (e.state === 'dead' || !e.swing || e.swing.foe) continue;
+        const d = dist(p, e);
+        if (d < bestD) { best = e; bestD = d; }
+      }
+      return best;
+    }
+
     function nearest(from, skip, max) {
       let best = null, bestD = max === undefined ? Infinity : max;
       for (const e of c.enemies) {
@@ -313,10 +340,12 @@
         }
         emit('attack', { move: name });
       } else if (name === 'dodge' || name === 'roll') {
+        // The enemy this move is about, chosen once as it starts: the locked one, else the nearest one swinging, else the nearest.
+        const foe = find(p.lock) || threat(8) || nearest(p, null, 8);
+        p.faceId = name === 'dodge' && foe && (foe.id === p.lock || dist(p, foe) <= 6) ? foe.id : null;
         let dir = wish(data.dir);
         if (!dir) {
           // Straight back from the enemy, unless the wall is too close behind: then to the side with more room.
-          const foe = find(p.lock) || nearest(p, null, 8);
           const h = foe ? bearing(p, foe) : p.h;
           const back = { x: -Math.sin(h), z: -Math.cos(h) };
           const left = { x: Math.cos(h), z: -Math.sin(h) }, right = { x: -Math.cos(h), z: Math.sin(h) };
@@ -328,6 +357,8 @@
         p.sprint = false;
         p.dirX = dir.x;
         p.dirZ = dir.z;
+        p.fromX = p.x;
+        p.fromZ = p.z;
         p.moved = 0;
         if (name === 'roll') p.h = Math.atan2(dir.x, dir.z);
         emit(name, { x: p.x, z: p.z });
@@ -345,8 +376,8 @@
         p.guard = false;
         p.sprint = false;
       } else if (name === 'item') {
-        if (data.item === 'bomb' && p.bombs <= 0) {
-          note('No bombs left. Pick the crossbow on the wheel.');
+        if (BOMB[data.item] && p.bombs[data.item] <= 0) {
+          note('No ' + B.ITEM_BY_ID[data.item].name + ' left. Pick another item on the wheel.');
           emit('refused', {});
           return;
         }
@@ -533,21 +564,34 @@
       const best = answer || BEST[sw.kind];
       const win = goodWindow(sw.kind, best, tune.counterWindow);
       const offset = answer ? at - sw.impactAt : null;
+      const step = verdict === 'dodged' ? stepOf(sw.enemy) : null;
       let by = 0;
       if (verdict === 'early') by = win[0] - offset;
       if (verdict === 'late') by = offset - win[1];
       c.tally.judged++;
       c.tally[verdict]++;
+      if (step === 'side' && sw.kind === 'heavy' && sw.enemy.state !== 'dead') {
+        sw.enemy.flankUntil = c.t + FLANK.time;
+        emit('flank', { enemy: sw.enemy.id });
+      }
       if (verdict === 'hit' && sw.busy) c.tally.busy++;
       if (verdict === 'hit' && sw.walled) c.tally.walled++;
       emit('judged', {
-        id: sw.id, kind: sw.kind, enemy: sw.enemy.type, enemyId: sw.enemy.id, attack: sw.atk.id, verdict, answer: answer || null,
+        id: sw.id, kind: sw.kind, enemy: sw.enemy.type, enemyId: sw.enemy.id, attack: sw.atk.id, verdict, answer: answer || null, step,
         offsetMs: offset === null ? null : offset * 1000,
         byMs: Math.max(1, Math.round(by * 1000)),
         windowMs: [win[0] * 1000, win[1] * 1000],
         advice: advice(verdict, sw.kind, best, sw.busy, tune.bindings, sw.walled,
-          answer ? { before: Math.round(-offset * 1000), by: Math.max(1, Math.round(by * 1000)), later: offset < (win[0] + win[1]) / 2 } : null),
+          answer ? { before: Math.round(-offset * 1000), by: Math.max(1, Math.round(by * 1000)), later: offset < (win[0] + win[1]) / 2, step } : null),
       });
+    }
+
+    // Which way the last dodge went, seen from the enemy: 'side', 'back' (away from it) or 'forward' (towards it).
+    function stepOf(e) {
+      const ax = (p.fromX === undefined ? p.x : p.fromX) - e.x, az = (p.fromZ === undefined ? p.z : p.fromZ) - e.z;
+      const m = Math.hypot(ax, az) || 1;
+      const along = (p.dirX * ax + p.dirZ * az) / m;
+      return along >= Math.SQRT1_2 ? 'back' : along <= -Math.SQRT1_2 ? 'forward' : 'side';
     }
 
     function latestTry(since) {
@@ -710,6 +754,11 @@
         return;
       }
       let k = 1;
+      const flanked = e.flankUntil > c.t && (source === 'fast' || source === 'strong');
+      if (flanked) {
+        k *= FLANK.damage;
+        e.flankUntil = -1;
+      }
       if (p.sword !== e.def.sword) {
         k *= WRONG_SWORD;
         note(e.def.sword === 'silver' ? 'Silver for monsters. {silver}.' : 'Steel for people. {steel}.');
@@ -719,7 +768,12 @@
         note('The blade goes through it. Cast Yrden and fight in the circle.');
       }
       hurt(e, damage * k, source);
+      if (flanked) emit('punish', { enemy: e.id });
       if (e.state === 'dead') return;
+      if (flanked) {
+        stagger(e, FLANK.stagger * (e.def.big ? 0.6 : 1));
+        return;
+      }
       if (c.t - e.poiseAt > 1.6) e.poise = 0;
       e.poise++;
       e.poiseAt = c.t;
@@ -793,10 +847,10 @@
       const item = p.aimItem;
       const foe = p.target && p.target.state !== 'dead' ? p.target : null;
       if (foe) p.h = bearing(p, foe);
-      if (item === 'bomb') {
-        p.bombs--;
+      if (BOMB[item]) {
+        p.bombs[item]--;
         const d = foe ? Math.min(dist(p, foe), 12) : 5;
-        c.shots.push({ bomb: true, fx: p.x, fz: p.z, tx: p.x + Math.sin(p.h) * d, tz: p.z + Math.cos(p.h) * d, x: p.x, z: p.z, y: 1.4, at: 0, dur: 0.3 + d * 0.05 });
+        c.shots.push({ bomb: item, fx: p.x, fz: p.z, tx: p.x + Math.sin(p.h) * d, tz: p.z + Math.cos(p.h) * d, x: p.x, z: p.z, y: 1.4, at: 0, dur: 0.3 + d * 0.05 });
       } else {
         c.shots.push({ bomb: false, x: p.x, z: p.z, y: 1.35, h: p.h, at: 0, dur: 0.8, foe: foe ? foe.id : null });
       }
@@ -813,12 +867,14 @@
           s.y = 1.4 * (1 - u) + Math.sin(u * Math.PI) * 1.6;
           if (u < 1) continue;
           s.done = true;
-          emit('boom', { x: s.x, z: s.z });
+          emit('boom', { x: s.x, z: s.z, bomb: s.bomb });
+          const k = BOMB[s.bomb];
           for (const e of c.enemies) {
-            if (e.state === 'dead' || dist(s, e) - e.r > 3) continue;
-            push(e, s, 0.8);
-            if (!e.def.big) stagger(e, 0.8);
-            hurt(e, 18, 'bomb');
+            if (e.state === 'dead' || dist(s, e) - e.r > k.radius) continue;
+            hurt(e, k.damage, 'bomb');
+            if (e.state === 'dead') continue;
+            stagger(e, k.hold * (e.def.big ? 0.5 : 1), 'stun');
+            if (s.bomb === 'northern') e.frozenUntil = c.t + k.hold * (e.def.big ? 0.5 : 1);
           }
           continue;
         }
@@ -898,7 +954,8 @@
           p.x += p.dirX * (done - p.moved);
           p.z += p.dirZ * (done - p.moved);
           p.moved = done;
-          const near = p.act === 'dodge' ? foe || nearest(p, null, 6) : null;
+          // A dodge keeps facing the enemy it started on, even if another one comes nearer on the way.
+          const near = p.act === 'dodge' ? find(p.faceId) : null;
           if (near) p.h = bearing(p, near);
           break;
         }
@@ -1288,7 +1345,7 @@
         } else if (breakUntil < 0) {
           breakUntil = c.t + 3;
           p.health = Math.min(100, p.health + 20);
-          p.bombs = Math.min(3, p.bombs + 1);
+          for (const id of Object.keys(p.bombs)) p.bombs[id] = Math.min(BOMBS_EACH, p.bombs[id] + 1);
           if (c.wave) emit('waveDone', { wave: c.wave });
         } else if (c.t >= breakUntil) {
           breakUntil = -1;
@@ -1309,8 +1366,9 @@
       }
     }
 
+    // While the wheel is open time crawls, as in the game since patch 4.04, or stops, as it did before.
     function timeScale() {
-      if (c.wheel) return 0.12;
+      if (c.wheel) return tune.wheelTime === 'paused' ? 0 : WHEEL_SLOW;
       return p.act === 'aim' ? 0.4 : 1;
     }
 
@@ -1359,7 +1417,8 @@
     function choices(type) {
       const s = streak();
       const room = kinds.length > 1 && s.kind === want ? 2 - s.n : 2;
-      return E.ENEMIES[type].attacks.map((id) => E.ATTACKS[id]).filter((a) => a.kind === want && a.wind.length <= room);
+      const kind = want === 'flank' ? 'heavy' : want; // "sidestep and strike" practises on heavy blows
+      return E.ENEMIES[type].attacks.map((id) => E.ATTACKS[id]).filter((a) => a.kind === kind && a.wind.length <= room);
     }
     const any = (list) => list[Math.floor(rng() * list.length)];
 
@@ -1394,17 +1453,37 @@
       swap = false;
     }
 
+    function record(ev) {
+      r.list.push(ev);
+      stay--;
+      const clean = ev.verdict === 'counter' || ev.verdict === 'dodged' || ev.verdict === 'rolled' || ev.verdict === 'punished';
+      if (clean) c.windScale = Math.max(0.55, c.windScale * 0.96);
+      else if (!['parried', 'spaced', 'sidestepped', 'backstepped', 'rolledaway'].includes(ev.verdict)) c.windScale = Math.min(1.15, c.windScale * 1.08);
+      r.fastest = Math.min(r.fastest, c.windScale);
+    }
+
+    // A sidestep-and-strike answer is only finished once the strike lands in the open side, or the side closes.
+    let held = null;
+    function settle(verdict, advice) {
+      const ev = Object.assign({}, held.ev, { kind: 'flank', verdict, advice: B.fill(advice, tune.bindings) });
+      held = null;
+      record(ev);
+      c.events.push({ type: 'reactionVerdict', t: c.t, j: ev });
+    }
+
     // Call after every advance with the drained events.
     function react(events) {
       for (const ev of events) {
+        if (held && ev.type === 'punish' && ev.enemy === held.ev.enemyId) settle('punished', 'Punished: sidestep, then hit its side.');
         if (ev.type !== 'judged' || r.list.length >= count) continue;
-        r.list.push(ev);
-        stay--;
-        const clean = ev.verdict === 'counter' || ev.verdict === 'dodged' || ev.verdict === 'rolled';
-        if (clean) c.windScale = Math.max(0.55, c.windScale * 0.96);
-        else if (ev.verdict !== 'parried' && ev.verdict !== 'spaced') c.windScale = Math.min(1.15, c.windScale * 1.08);
-        r.fastest = Math.min(r.fastest, c.windScale);
+        if (want !== 'flank') record(ev);
+        else if (ev.verdict === 'dodged' && ev.step === 'side') held = { ev, until: c.t + FLANK.time };
+        else if (ev.verdict === 'dodged') record(Object.assign({}, ev, { kind: 'flank', verdict: 'backstepped', advice: 'Dodged back. Sidestep, then hit its side.' }));
+        else if (ev.verdict === 'rolled') {
+          record(Object.assign({}, ev, { kind: 'flank', verdict: 'rolledaway', advice: B.fill('A roll takes you out of reach. Sidestep with {dodge}, then hit its side.', tune.bindings) }));
+        } else record(Object.assign({}, ev, { kind: 'flank' }));
       }
+      if (held && c.t > held.until) settle('sidestepped', 'Sidestepped, but no strike. Hit with {fast} or {strong} while its side is open.');
       if (r.list.length >= count) r.done = true;
       if (r.done) return;
       const foe = c.enemies[0];
@@ -1419,7 +1498,7 @@
       for (const k of kinds) byKind[k] = { n: 0, good: 0 };
       let good = 0;
       for (const j of r.list) {
-        const ok = ['counter', 'parried', 'dodged', 'rolled'].includes(j.verdict);
+        const ok = ['counter', 'parried', 'dodged', 'rolled', 'punished'].includes(j.verdict);
         byKind[j.kind].n++;
         if (ok) { byKind[j.kind].good++; good++; }
       }
@@ -1431,5 +1510,5 @@
     return r;
   }
 
-  return { DT, ARENA, MOVES, YRDEN, makeRng, goodWindow, headline, createCombat, createReactions, wrap };
+  return { DT, ARENA, MOVES, YRDEN, BOMB, BOMBS_EACH, WHEEL_SLOW, FLANK, makeRng, goodWindow, headline, createCombat, createReactions, wrap };
 });
